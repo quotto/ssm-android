@@ -1,0 +1,105 @@
+# データベース仕様書
+
+## 1. 保存方針
+
+対象要件はAR-DATA-001〜005、AR-SET-001〜004、AR-SYNC-001〜009、AR-NFR-001〜005およびAR-NFR-009である。
+
+アプリ固有の永続データは端末内部ストレージだけに保存する。Roomが管理するSQLiteデータベースとPreferences DataStoreを使用し、共有ストレージ、外部ファイル、クラウド同期およびアプリ独自のログファイルは使用しない。Android Auto Backupおよび端末間転送を無効化する。
+
+Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管理領域にだけ保持し、アプリのSQLiteデータベースおよびDataStoreに保存しない。アプリ独自のトークン保存、登録データ・設定値の送信、またはアプリ独自のログ保存は行わない。
+
+## 2. 永続化構成
+
+| 保存先 | 論理名 | 内容 | 更新単位 |
+| --- | --- | --- | --- |
+| Room SQLite | `subscription_manager.db` | 登録データ、取得済みプリセット、保存済みプリセット版 | トランザクション |
+| Preferences DataStore | `app_preferences` | 換算レート、最終バージョン確認日 | キー単位の原子的更新 |
+
+すべての金額はSQLiteのINTEGER（Kotlin `Long`）で保存する。浮動小数点型は使用しない。日付・時刻はUTC Unixミリ秒、日付判定用の日付文字列は端末現地時刻のISO 8601形式（`yyyy-MM-dd`）を使用する。
+
+## 3. Room SQLiteスキーマ
+
+### 3.1 subscriptions
+
+ユーザーが登録したサブスクリプションを保持する。プリセット更新では変更・削除しない。
+
+| 列名 | 型 | NULL | 制約 | 説明 |
+| --- | --- | --- | --- | --- |
+| `id` | TEXT | 不可 | PK | UUID文字列。アプリ内で生成する。 |
+| `service_name` | TEXT | 不可 | 1〜100文字、制御文字なし | 末尾空白を削除済みのサービス名。 |
+| `plan_name` | TEXT | 不可 | 1〜100文字、制御文字なし | 末尾空白を削除済みのプラン名。 |
+| `billing_cycle` | TEXT | 不可 | `MONTHLY` / `ANNUAL` | 入力費用の支払周期。 |
+| `amount` | INTEGER | 不可 | 1以上 | 支払周期に対応する費用。 |
+| `currency` | TEXT | 不可 | `JPY` / `USD` | 費用の通貨。 |
+| `category_name` | TEXT | 可 | 1〜100文字、制御文字なし | 末尾空白を削除済み。未入力はNULL。プリセットのカテゴリと独立して扱う。 |
+| `status` | TEXT | 不可 | `ACTIVE` / `INACTIVE` | 利用状況。 |
+| `created_at` | INTEGER | 不可 | UTC Unixミリ秒 | 新規登録日時。 |
+| `updated_at` | INTEGER | 不可 | UTC Unixミリ秒 | 最終更新日時。 |
+
+インデックスは `status`、および `service_name` に作成する。カテゴリ候補は `category_name IS NOT NULL` の値を重複なく取得し、表示順は文字列昇順とする。
+
+### 3.2 presets
+
+サーバーから取得したプリセットの現在スナップショットを保持する。サーバーのレスポンス項目をそのまま保存し、登録データの外部キーにはしない。
+
+| 列名 | 型 | NULL | 制約 | 説明 |
+| --- | --- | --- | --- | --- |
+| `service_id` | TEXT | 不可 | PKの一部、1〜64文字 | APIの`serviceId`。 |
+| `plan_id` | TEXT | 不可 | PKの一部、1〜64文字 | APIの`planId`。 |
+| `service_name` | TEXT | 不可 | 1〜100文字 | APIの`serviceName`。 |
+| `plan_name` | TEXT | 不可 | 0〜100文字 | APIの`planName`。 |
+| `category` | TEXT | 不可 | 1〜50文字 | APIの`category`。 |
+| `monthly_price` | INTEGER | 可 | 0以上 | APIの`monthlyPrice`。NULLは月額設定なし。 |
+| `annual_price` | INTEGER | 可 | 0以上 | APIの`annualPrice`。NULLは年額設定なし。 |
+| `currency` | TEXT | 不可 | `JPY` / `USD` | APIの`currency`。 |
+
+主キーは `(service_id, plan_id)` とする。検索用に `service_name`、`plan_name`、`category` のインデックスを作成する。APIレスポンス検証時に、月額・年額の少なくとも一方がNULL以外であることを確認する。
+
+### 3.3 preset_sync_state
+
+保存済みプリセットのスナップショット版を保持する単一行の表である。
+
+| 列名 | 型 | NULL | 制約 | 説明 |
+| --- | --- | --- | --- | --- |
+| `state_id` | INTEGER | 不可 | PK、常に`1` | 単一行を表す固定値。 |
+| `preset_version` | INTEGER | 不可 | 正の整数 | 現在の`presets`に対応するマスターAPIの`version`。 |
+
+プリセット未取得時は行を持たない。`presets`の洗い替えでは、既存行を削除して新しい版の行を追加するまでを同一Roomトランザクションで実行する。
+
+## 4. Preferences DataStoreレイアウト
+
+| キー | 型 | 初期値 | 説明 |
+| --- | --- | --- | --- |
+| `exchange_rate_jpy_per_usd` | Long | `160` | 1 USDを何JPYとして扱うか。1以上の整数。 |
+| `last_preset_version_check_local_date` | String | 未設定 | バージョンAPI要求を開始した端末現地日付。`yyyy-MM-dd`。 |
+
+プリセット版はDataStoreには保存しない。`presets`と`preset_sync_state`を同一Roomトランザクションで更新するため、永続化途中の不整合を生じさせない。
+
+## 5. 保存・更新処理
+
+### 5.1 登録データ
+
+新規登録時はUUIDと作成・更新日時を設定して `subscriptions` に追加する。変更時は対象IDの入力可能項目と `updated_at` だけを更新する。削除確認で「削除」を選んだ場合は対象IDの行を削除する。削除は復元しない。
+
+保存前に、必須性、列挙値、文字数、制御文字、末尾空白の削除および金額の正の整数を検証する。不正な入力はDBへ書き込まない。
+
+### 5.2 プリセット同期
+
+1. 起動時、`last_preset_version_check_local_date` が当日の端末現地日付と異なる場合だけ、当日値を保存してバージョンAPIを要求する。
+2. バージョンAPI失敗時は、`presets` と `preset_sync_state` を変更しない。
+3. 取得版が `preset_sync_state.preset_version` より新しい場合だけ、マスターAPIを要求する。保存済み版がない場合は取得版を新しいものとして扱う。
+4. マスターAPIの`version`と各プリセットを検証する。バージョンAPIの値との差異は許容し、マスターAPIの`version`を保存対象とする。
+5. 検証成功後、Roomトランザクションで既存の`presets`と`preset_sync_state`を削除し、受信全件とマスターAPIの`version`を追加する。
+6. ネットワーク、認証、JSON検証、DB書込みのいずれかが失敗した場合、旧`presets`と旧`preset_sync_state`を保持する。
+
+API要求はHTTPSのGETだけを用い、`Authorization: Bearer <Firebase ID token>` と必要時の `Accept: application/json` だけを送る。登録データ、設定値、検索条件および端末識別情報をリクエスト本文・クエリ・独自ヘッダーへ含めない。
+
+## 6. 整合性・保護仕様
+
+| 対象 | 仕様 |
+| --- | --- |
+| 登録データとプリセット | 独立して保持する。プリセットの洗い替え、通信失敗およびプリセット削除では登録データを変更しない。 |
+| 通信失敗 | 保存済みプリセットがあれば検索・選択に継続利用する。 |
+| 設定変更 | 換算レート更新後、登録データの費用を書き換えず、一覧・集計時に新レートを適用する。 |
+| バックアップ・移行 | Android Auto Backupと端末間転送の対象からアプリデータを除外する。アプリ独自のエクスポート・インポートは提供しない。 |
+| ログ | アプリ独自の永続ログ、登録内容、換算レート、Firebase IDトークンおよびAPIエラー本文を保存・出力しない。 |
