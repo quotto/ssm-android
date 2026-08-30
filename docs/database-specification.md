@@ -27,9 +27,8 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 | --- | --- | --- | --- | --- |
 | `id` | TEXT | 不可 | PK | UUID文字列。アプリ内で生成する。 |
 | `service_name` | TEXT | 不可 | 1〜100文字、制御文字なし | 末尾空白を削除済みのサービス名。 |
-| `plan_name` | TEXT | 不可 | 1〜100文字、制御文字なし | 末尾空白を削除済みのプラン名。 |
 | `billing_cycle` | TEXT | 不可 | `MONTHLY` / `ANNUAL` | 入力費用の支払周期。 |
-| `amount` | INTEGER | 不可 | 1以上 | 支払周期に対応する費用。 |
+| `amount` | INTEGER | 不可 | 0以上100,000,000以下 | 支払周期に対応する費用。無料の場合は0。 |
 | `currency` | TEXT | 不可 | `JPY` / `USD` | 費用の通貨。 |
 | `category_name` | TEXT | 可 | 1〜100文字、制御文字なし | 末尾空白を削除済み。未入力はNULL。プリセットのカテゴリと独立して扱う。 |
 | `status` | TEXT | 不可 | `ACTIVE` / `INACTIVE` | 利用状況。 |
@@ -62,7 +61,7 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 | 列名 | 型 | NULL | 制約 | 説明 |
 | --- | --- | --- | --- | --- |
 | `state_id` | INTEGER | 不可 | PK、常に`1` | 単一行を表す固定値。 |
-| `preset_version` | INTEGER | 不可 | 正の整数 | 現在の`presets`に対応するマスターAPIの`version`。 |
+| `preset_version` | INTEGER | 不可 | 0以上の整数 | 現在の`presets`に対応するマスターAPIの`version`。 |
 
 プリセット未取得時は行を持たない。`presets`の洗い替えでは、既存行を削除して新しい版の行を追加するまでを同一Roomトランザクションで実行する。
 
@@ -70,7 +69,7 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 
 | キー | 型 | 初期値 | 説明 |
 | --- | --- | --- | --- |
-| `exchange_rate_jpy_per_usd` | Long | `160` | 1 USDを何JPYとして扱うか。1以上の整数。 |
+| `exchange_rate_jpy_per_usd` | Long | `160` | 1 USDを何JPYとして扱うか。`Long`の範囲内の1以上の整数。追加の業務上限は設けない。 |
 | `last_preset_version_check_local_date` | String | 未設定 | バージョンAPI要求を開始した端末現地日付。`yyyy-MM-dd`。 |
 
 プリセット版はDataStoreには保存しない。`presets`と`preset_sync_state`を同一Roomトランザクションで更新するため、永続化途中の不整合を生じさせない。
@@ -81,7 +80,7 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 
 新規登録時はUUIDと作成・更新日時を設定して `subscriptions` に追加する。変更時は対象IDの入力可能項目と `updated_at` だけを更新する。削除確認で「削除」を選んだ場合は対象IDの行を削除する。削除は復元しない。
 
-保存前に、必須性、列挙値、文字数、制御文字、末尾空白の削除および金額の正の整数を検証する。不正な入力はDBへ書き込まない。
+保存前に、必須性、列挙値、文字数、制御文字、末尾空白の削除および金額の0以上100,000,000以下の整数を検証する。不正な入力はDBへ書き込まない。
 
 ### 5.2 プリセット同期
 

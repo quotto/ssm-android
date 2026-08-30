@@ -1,0 +1,129 @@
+package com.simplesubscriptionmanager.sync
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.simplesubscriptionmanager.data.AppDatabase
+import com.simplesubscriptionmanager.data.PresetEntity
+import com.simplesubscriptionmanager.data.PresetRepository
+import com.simplesubscriptionmanager.data.PreferencesRepository
+import com.simplesubscriptionmanager.network.PresetApi
+import com.simplesubscriptionmanager.network.PresetPayload
+import com.simplesubscriptionmanager.network.PresetVersionResponse
+import com.simplesubscriptionmanager.network.PresetsResponse
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.io.IOException
+import java.time.LocalDate
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+
+@RunWith(AndroidJUnit4::class)
+class PresetSynchronizerIntegrationTest {
+    private lateinit var database: AppDatabase
+    private lateinit var scope: CoroutineScope
+    private lateinit var preferences: PreferencesRepository
+    private lateinit var file: File
+    private val date = LocalDate.of(2026, 8, 29)
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        file = File(context.cacheDir, "sync-test-${UUID.randomUUID()}.preferences_pb")
+        val store = PreferenceDataStoreFactory.create(scope = scope, produceFile = { file })
+        preferences = PreferencesRepository(store)
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+        scope.cancel()
+        file.delete()
+    }
+
+    @Test
+    fun firstSyncPersistsMasterVersionAndRows() = runBlocking {
+        val api = FakeApi(3, PresetsResponse(3, listOf(payload())))
+        val repository = PresetRepository(database)
+
+        val result = PresetSynchronizer(api, repository, preferences).synchronize(date)
+
+        assertEquals(PresetSyncOutcome.UPDATED, result.getOrThrow())
+        assertEquals(3L, database.presetDao().currentVersion())
+        assertEquals("動画", database.presetDao().observeAll().first().single().service_name)
+        assertEquals(date.toString(), preferences.lastVersionCheckLocalDate.first())
+    }
+
+    @Test
+    fun masterFailureKeepsExistingRoomSnapshot() = runBlocking {
+        val repository = PresetRepository(database)
+        val old = PresetEntity("old", "basic", "旧", "", "その他", 100, null, "JPY")
+        assertTrue(repository.replaceSnapshot(2, listOf(old)).isSuccess)
+        val api = FakeApi(3, masterFailure = IOException("network"))
+
+        assertTrue(PresetSynchronizer(api, repository, preferences).synchronize(date).isFailure)
+        assertEquals(2L, database.presetDao().currentVersion())
+        assertEquals("旧", database.presetDao().observeAll().first().single().service_name)
+    }
+
+    @Test
+    fun concurrentSynchronizersWithSharedDataStoreClaimDateOnce() = runBlocking {
+        val repository = PresetRepository(database)
+        val api = CountingApi()
+        val first = PresetSynchronizer(api, repository, preferences)
+        val second = PresetSynchronizer(api, repository, preferences)
+
+        val outcomes = listOf(
+            async(Dispatchers.Default) { first.synchronize(date).getOrThrow() },
+            async(Dispatchers.Default) { second.synchronize(date).getOrThrow() },
+        ).map { it.await() }
+
+        assertEquals(1, api.versionCalls.get())
+        assertEquals(1, api.masterCalls.get())
+        assertEquals(setOf(PresetSyncOutcome.UPDATED, PresetSyncOutcome.SKIPPED_ALREADY_CHECKED), outcomes.toSet())
+    }
+
+    private fun payload() = PresetPayload("video", "動画", "basic", "", "動画配信", 0, null, "JPY")
+
+    private class FakeApi(
+        private val version: Long,
+        private val master: PresetsResponse? = null,
+        private val masterFailure: Exception? = null,
+    ) : PresetApi {
+        override suspend fun getPresetVersion() = PresetVersionResponse(version)
+        override suspend fun getPresets() = masterFailure?.let { throw it } ?: (master ?: PresetsResponse(version, emptyList()))
+    }
+
+    private class CountingApi : PresetApi {
+        val versionCalls = AtomicInteger()
+        val masterCalls = AtomicInteger()
+
+        override suspend fun getPresetVersion(): PresetVersionResponse {
+            versionCalls.incrementAndGet()
+            delay(100)
+            return PresetVersionResponse(1)
+        }
+
+        override suspend fun getPresets(): PresetsResponse {
+            masterCalls.incrementAndGet()
+            return PresetsResponse(1, emptyList())
+        }
+    }
+}

@@ -1,0 +1,100 @@
+package com.simplesubscriptionmanager.ui
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.simplesubscriptionmanager.data.PreferencesRepository
+import com.simplesubscriptionmanager.data.SubscriptionDao
+import com.simplesubscriptionmanager.data.SubscriptionEntity
+import com.simplesubscriptionmanager.data.SubscriptionRepository
+import com.simplesubscriptionmanager.sync.PresetSyncOutcome
+import com.simplesubscriptionmanager.sync.PresetSyncRunner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import com.simplesubscriptionmanager.domain.BillingCycle
+import com.simplesubscriptionmanager.domain.Currency
+import com.simplesubscriptionmanager.domain.Subscription
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class MainViewModelSyncTest {
+    private val dispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun `view model starts preset sync once and exposes non blocking failure`() = runTest(dispatcher) {
+        val file = File.createTempFile("main-view-model-sync-${UUID.randomUUID()}", ".preferences_pb")
+        val store = PreferenceDataStoreFactory.create(scope = this, produceFile = { file })
+        val calls = AtomicInteger()
+        val runner = object : PresetSyncRunner {
+            override suspend fun synchronize(): Result<PresetSyncOutcome> {
+                calls.incrementAndGet()
+                return Result.failure(IllegalStateException("network"))
+            }
+        }
+        val viewModel = MainViewModel(
+            SubscriptionRepository(EmptySubscriptionDao()),
+            PreferencesRepository(store),
+            runner,
+        )
+        val collection = backgroundScope.launch { viewModel.uiState.collect() }
+
+        advanceUntilIdle()
+
+        assertEquals(1, calls.get())
+        assertTrue(viewModel.uiState.value.presetSyncError)
+        viewModel.consumePresetSyncError()
+        advanceUntilIdle()
+        assertEquals(false, viewModel.uiState.value.presetSyncError)
+        collection.cancel()
+        file.delete()
+    }
+
+    @Test
+    fun `delete returns failure when persistence fails`() = runTest(dispatcher) {
+        val file = File.createTempFile("main-view-model-delete-${UUID.randomUUID()}", ".preferences_pb")
+        val store = PreferenceDataStoreFactory.create(scope = this, produceFile = { file })
+        val repository = SubscriptionRepository(FailingDeleteDao())
+        val viewModel = MainViewModel(repository, PreferencesRepository(store))
+
+        val result = viewModel.delete(
+            Subscription("削除対象", BillingCycle.MONTHLY, 100, Currency.JPY, id = "id"),
+        )
+
+        assertTrue(result.isFailure)
+        file.delete()
+    }
+
+    private open class EmptySubscriptionDao : SubscriptionDao {
+        override fun observeAll(): Flow<List<SubscriptionEntity>> = flowOf(emptyList())
+        override suspend fun findById(id: String): SubscriptionEntity? = null
+        override fun observeCategories(): Flow<List<String>> = flowOf(emptyList())
+        override suspend fun insert(subscription: SubscriptionEntity) = Unit
+        override suspend fun update(subscription: SubscriptionEntity) = Unit
+        override suspend fun delete(subscription: SubscriptionEntity) = Unit
+    }
+
+    private class FailingDeleteDao : EmptySubscriptionDao() {
+        override suspend fun delete(subscription: SubscriptionEntity) {
+            throw IllegalStateException("SQLite internal detail")
+        }
+    }
+}
