@@ -3,7 +3,10 @@
 build/
 local.properties
 app/google-services.json
+app/src/*/google-services.json
 app/build/
+*.jks
+*.keystore
 captures/
 .idea/
 *.iml

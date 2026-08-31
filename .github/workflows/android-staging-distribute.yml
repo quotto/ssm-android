@@ -1,0 +1,163 @@
+name: Android staging distribution
+
+on:
+  workflow_run:
+    workflows: [Android PR]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: android-staging-distribute-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  validate-sign-and-distribute:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: staging
+    env:
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      SOURCE_RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+      PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+      EXPECTED_WORKFLOW: Android PR
+      FIREBASE_APP_ID_STAGING: ${{ vars.FIREBASE_APP_ID_STAGING }}
+      FIREBASE_TESTER_GROUPS_STAGING: ${{ vars.FIREBASE_TESTER_GROUPS_STAGING }}
+      VERSION_MAJOR: ${{ vars.VERSION_MAJOR }}
+      VERSION_MINOR: ${{ vars.VERSION_MINOR }}
+    steps:
+      # This privileged workflow deliberately has no checkout step. It only
+      # consumes a known artifact after validating its run and PR provenance.
+      - name: Validate workflow and pull request provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$RUN_ID"
+          test -n "$HEAD_SHA"
+          test -n "$PR_NUMBER"
+          test -n "$SOURCE_RUN_NUMBER"
+          test "$HEAD_REPOSITORY" = "$GITHUB_REPOSITORY"
+
+          run_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")"
+          test "$(jq -r '.name' <<<"$run_json")" = "$EXPECTED_WORKFLOW"
+          test "$(jq -r '.event' <<<"$run_json")" = "pull_request"
+          test "$(jq -r '.conclusion' <<<"$run_json")" = "success"
+          test "$(jq -r '.head_sha' <<<"$run_json")" = "$HEAD_SHA"
+          test "$(jq -r '.run_number' <<<"$run_json")" = "$SOURCE_RUN_NUMBER"
+          test "$(jq -r '.head_repository.full_name' <<<"$run_json")" = "$GITHUB_REPOSITORY"
+
+          pr_json="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
+          test "$(jq -r '.base.ref' <<<"$pr_json")" = "main"
+          test "$(jq -r '.head.repo.full_name' <<<"$pr_json")" = "$GITHUB_REPOSITORY"
+          test "$(jq -r '.head.sha' <<<"$pr_json")" = "$HEAD_SHA"
+          test "$(jq -r '.draft' <<<"$pr_json")" = "false"
+
+      - name: Download the exact completed-run artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: staging-release-${{ github.event.workflow_run.id }}
+          path: artifact
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Verify artifact metadata and digest
+        run: |
+          set -euo pipefail
+          test -z "$(find artifact -type l -print -quit)"
+          test "$(find artifact -type f | wc -l | tr -d '[:space:]')" = "3"
+          apk=artifact/staging-release.apk
+          metadata=artifact/staging-release.metadata.json
+          digest=artifact/staging-release.apk.sha256
+          test -f "$apk" && test ! -L "$apk"
+          test -f "$metadata" && test ! -L "$metadata"
+          test -f "$digest" && test ! -L "$digest"
+          test "$(jq -r '.repository' "$metadata")" = "$GITHUB_REPOSITORY"
+          test "$(jq -r '.workflow' "$metadata")" = "$EXPECTED_WORKFLOW"
+          test "$(jq -r '.workflow_run_id' "$metadata")" = "$RUN_ID"
+          test "$(jq -r '.pr_number' "$metadata")" = "$PR_NUMBER"
+          test "$(jq -r '.base_ref' "$metadata")" = "main"
+          test "$(jq -r '.head_sha' "$metadata")" = "$HEAD_SHA"
+          test "$(jq -r '.run_number' "$metadata")" = "$SOURCE_RUN_NUMBER"
+          test "$(jq -r '.artifact' "$metadata")" = "staging-release.apk"
+          actual_sha="$(sha256sum "$apk" | awk '{print $1}')"
+          test "$actual_sha" = "$(jq -r '.sha256' "$metadata")"
+          test "$actual_sha" = "$(tr -d '[:space:]' < "$digest")"
+          unzip -tq "$apk"
+
+      - name: Enforce trusted staging APK identity
+        run: |
+          set -euo pipefail
+          test "$VERSION_MAJOR" = "${VERSION_MAJOR//[^0-9]/}"
+          test "$VERSION_MINOR" = "${VERSION_MINOR//[^0-9]/}"
+          test "$SOURCE_RUN_NUMBER" = "${SOURCE_RUN_NUMBER//[^0-9]/}"
+          apkanalyzer="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
+          test -n "$apkanalyzer"
+          apk=artifact/staging-release.apk
+          test "$("$apkanalyzer" manifest application-id "$apk")" = "com.simplesubscriptionmanager.staging"
+          test "$("$apkanalyzer" manifest debuggable "$apk")" = "false"
+          test "$("$apkanalyzer" manifest version-name "$apk")" = "$VERSION_MAJOR.$VERSION_MINOR.$SOURCE_RUN_NUMBER"
+          test "$("$apkanalyzer" manifest version-code "$apk")" = "$SOURCE_RUN_NUMBER"
+
+      - name: Restore staging signing credentials
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_UPLOAD_KEYSTORE_BASE64"
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/staging-upload.jks"
+          chmod 600 "$RUNNER_TEMP/staging-upload.jks"
+          test -s "$RUNNER_TEMP/staging-upload.jks"
+
+      - name: Sign staging APK with apksigner
+        env:
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_UPLOAD_KEY_ALIAS"
+          test -n "$ANDROID_UPLOAD_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_UPLOAD_KEY_PASSWORD"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$apksigner"
+          "$apksigner" sign \
+            --ks "$RUNNER_TEMP/staging-upload.jks" \
+            --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
+            --ks-pass env:ANDROID_UPLOAD_KEYSTORE_PASSWORD \
+            --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD \
+            --out "$RUNNER_TEMP/staging-release-signed.apk" \
+            artifact/staging-release.apk
+
+      - name: Verify signed APK before distribution
+        run: |
+          set -euo pipefail
+          apksigner="$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$apksigner"
+          "$apksigner" verify --verbose "$RUNNER_TEMP/staging-release-signed.apk"
+
+      - name: Distribute signed staging APK
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+          NPM_CONFIG_CACHE: ${{ runner.temp }}/npm-cache
+        run: |
+          set -euo pipefail
+          test -n "$FIREBASE_SERVICE_ACCOUNT_JSON"
+          test -n "$FIREBASE_APP_ID_STAGING"
+          test -n "$FIREBASE_TESTER_GROUPS_STAGING"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          chmod 600 "$GOOGLE_APPLICATION_CREDENTIALS"
+          npx --yes firebase-tools@15.28.2 appdistribution:distribute \
+            "$RUNNER_TEMP/staging-release-signed.apk" \
+            --app "$FIREBASE_APP_ID_STAGING" \
+            --groups "$FIREBASE_TESTER_GROUPS_STAGING" \
+            --release-notes "$HEAD_SHA"
