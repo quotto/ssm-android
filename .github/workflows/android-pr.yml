@@ -1,0 +1,102 @@
+name: Android PR
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  quality-and-staging-apk:
+    # Fork PRs are intentionally not eligible for the staging distribution
+    # workflow. This job never receives a GitHub secret either way.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION_MAJOR: ${{ vars.VERSION_MAJOR }}
+      VERSION_MINOR: ${{ vars.VERSION_MINOR }}
+      STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
+    steps:
+      - name: Check out PR source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
+
+      - name: Restore staging Firebase client configuration
+        env:
+          STAGING_GOOGLE_SERVICES_JSON_BASE64: ${{ vars.STAGING_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$STAGING_GOOGLE_SERVICES_JSON_BASE64"
+          mkdir -p app/src/staging
+          printf '%s' "$STAGING_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/src/staging/google-services.json
+          chmod 600 app/src/staging/google-services.json
+          test -s app/src/staging/google-services.json
+
+      - name: Run unit tests, lint, and unsigned staging release build
+        run: ./gradlew testStagingDebugUnitTest lintStagingDebug assembleStagingRelease --no-daemon --stacktrace
+
+      - name: Prepare traceable staging artifact
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+          REPOSITORY: ${{ github.repository }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          apk="$(find app/build/outputs/apk/staging/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$apk"
+          test ! -L "$apk"
+          mkdir -p artifact
+          cp -- "$apk" artifact/staging-release.apk
+          sha256sum artifact/staging-release.apk | awk '{print $1}' > artifact/staging-release.apk.sha256
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          apk = Path("artifact/staging-release.apk")
+          metadata = {
+              "repository": os.environ["REPOSITORY"],
+              "workflow": "Android PR",
+              "workflow_run_id": int(os.environ["RUN_ID"]),
+              "pr_number": int(os.environ["PR_NUMBER"]),
+              "base_ref": os.environ["BASE_REF"],
+              "head_sha": os.environ["HEAD_SHA"],
+              "run_number": int(os.environ["GITHUB_RUN_NUMBER"]),
+              "artifact": apk.name,
+              "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
+          }
+          Path("artifact/staging-release.metadata.json").write_text(
+              json.dumps(metadata, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Upload unsigned staging artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: staging-release-${{ github.run_id }}
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 14
