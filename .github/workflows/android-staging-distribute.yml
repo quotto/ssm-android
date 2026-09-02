@@ -7,7 +7,6 @@ on:
 
 permissions:
   actions: read
-  contents: read
   pull-requests: read
 
 concurrency:
@@ -73,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           test -z "$(find artifact -type l -print -quit)"
-          test "$(find artifact -type f | wc -l | tr -d '[:space:]')" = "3"
+          test "$(find artifact -type f | wc -l | tr -d '[:space:]')" = "5"
           apk=artifact/staging-release.apk
           metadata=artifact/staging-release.metadata.json
           digest=artifact/staging-release.apk.sha256
@@ -144,19 +143,51 @@ jobs:
           test -n "$apksigner"
           "$apksigner" verify --verbose "$RUNNER_TEMP/staging-release-signed.apk"
 
+      - name: Install and verify pinned Firebase CLI
+        env:
+          NPM_CONFIG_CACHE: ${{ runner.temp }}/npm-cache
+          XDG_CONFIG_HOME: ${{ runner.temp }}/firebase-cli-config
+        run: |
+          set -euo pipefail
+          cli_version='15.28.2'
+          cli_sha256='200d7ff9fdeb1b88446386b1b0f3d0b5d0739920e11ac0b5fdbcb13a42576b7d'
+          lock_sha256='3efb6a5cad832881099e3d4d7894dffb9e75fbf09eed0f6f48be1c9ab810ce38'
+          package_json_sha256='be335724c9b97f9ee1753550ef03d375004edf977b0fb4e52804fb8fe2c15a82'
+          package_dir="$RUNNER_TEMP/firebase-cli-package"
+          cli_root="$RUNNER_TEMP/firebase-cli"
+          mkdir -p "$package_dir" "$cli_root"
+          test -f artifact/firebase-cli/package.json
+          test -f artifact/firebase-cli/package-lock.json
+          printf '%s  %s\n' "$package_json_sha256" artifact/firebase-cli/package.json | sha256sum --check --strict
+          printf '%s  %s\n' "$lock_sha256" artifact/firebase-cli/package-lock.json | sha256sum --check --strict
+          test "$(jq -r '.dependencies["firebase-tools"]' artifact/firebase-cli/package.json)" = "$cli_version"
+          test "$(jq -r '.packages[""].dependencies["firebase-tools"]' artifact/firebase-cli/package-lock.json)" = "$cli_version"
+          cp -- artifact/firebase-cli/package.json artifact/firebase-cli/package-lock.json "$cli_root/"
+          npm pack --ignore-scripts --pack-destination "$package_dir" "firebase-tools@15.28.2"
+          package="$package_dir/firebase-tools-$cli_version.tgz"
+          test -f "$package"
+          printf '%s  %s\n' "$cli_sha256" "$package" | sha256sum --check --strict
+          npm ci --prefix "$cli_root" --ignore-scripts --audit=false --fund=false
+          cli="$cli_root/node_modules/.bin/firebase"
+          test -x "$cli"
+          test -s "$cli_root/package-lock.json"
+          test "$("$cli" --version)" = "$cli_version"
+          printf 'FIREBASE_CLI_PATH=%s\n' "$cli" >> "$GITHUB_ENV"
+
       - name: Distribute signed staging APK
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
-          NPM_CONFIG_CACHE: ${{ runner.temp }}/npm-cache
+          XDG_CONFIG_HOME: ${{ runner.temp }}/firebase-cli-config
         run: |
           set -euo pipefail
           test -n "$FIREBASE_SERVICE_ACCOUNT_JSON"
           test -n "$FIREBASE_APP_ID_STAGING"
           test -n "$FIREBASE_TESTER_GROUPS_STAGING"
+          test -x "$FIREBASE_CLI_PATH"
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
           chmod 600 "$GOOGLE_APPLICATION_CREDENTIALS"
-          npx --yes firebase-tools@15.28.2 appdistribution:distribute \
+          "$FIREBASE_CLI_PATH" appdistribution:distribute \
             "$RUNNER_TEMP/staging-release-signed.apk" \
             --app "$FIREBASE_APP_ID_STAGING" \
             --groups "$FIREBASE_TESTER_GROUPS_STAGING" \

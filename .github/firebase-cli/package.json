@@ -1,0 +1,7 @@
+{
+  "name": "ssm-staging-firebase-cli",
+  "private": true,
+  "dependencies": {
+    "firebase-tools": "15.28.2"
+  }
+}

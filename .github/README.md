@@ -6,10 +6,14 @@
 
 | Workflow | 起動条件 | 主な処理 | 権限・保存 |
 | --- | --- | --- | --- |
+| `android-pr.yml` | `main` を対象とする同一リポジトリ PR の作成・更新・Ready for review | staging の unit test、lint、release APK 作成、追跡用 metadata/SHA-256 と承認済み Firebase CLI lock 付き成果物保存 | `contents: read`、staging APK と検証情報を14日保存。fork PR にはジョブを実行せず、Secrets は渡さない |
+| `android-staging-distribute.yml` | `android-pr.yml` の成功した `pull_request` run 完了 | 完了済み run の成果物・PR provenance・署名・APK identity を検証し、Firebase App Distribution へ配布 | `actions: read`、`pull-requests: read`、`staging` 環境。配布対象は検証済み成果物のみ |
 | `android-production.yml` | `main` への push、または手動実行 | production の設定検証、unit/lint、Pixel API 31/36 の GMD UI テスト、成功後の署名済み production AAB 作成 | `contents: read`、production 環境、成功成果物と失敗診断を14日保存 |
 | `android-play-internal.yml` | `main` 上の `workflow_dispatch` のみ | 最新成功済み production 品質ゲートの run・成果物・provenance・SHA-256・AAB実体を検証し、内部テストへ配布 | `actions: read`、`contents: read`、production 環境、配布実績を90日保存、同時実行をキャンセルしない |
 
 production 品質ゲートは API 31 と API 36 の両端末が成功するまで署名・配布用成果物を作成しません。手動配布は品質ゲートの成果物を再ビルドせず、その成果物だけを検証して使用します。全ての外部 Action は完全な commit SHA で固定します。
+
+同一PRの新しい実行を優先するため `android-pr.yml` だけ `cancel-in-progress: true` とし、成果物の検証・配布を行う `android-staging-distribute.yml`、`android-production.yml`、`android-play-internal.yml` は全て `false` です。
 
 ## Variables と Secrets
 
@@ -19,33 +23,38 @@ production 品質ゲートは API 31 と API 36 の両端末が成功するま�
 
 | 名前 | 用途 | 設定場所 | 更新責任 |
 | --- | --- | --- | --- |
-| `VERSION_MAJOR` | production version name の major | `production` Environment Variables | リリース管理者 |
-| `VERSION_MINOR` | production version name の minor | `production` Environment Variables | リリース管理者 |
+| `VERSION_MAJOR` | production、PR staging、staging 配布の version name major | `production` / `staging` Environment Variables、PR はリポジトリ Variables | リリース管理者 |
+| `VERSION_MINOR` | production、PR staging、staging 配布の version name minor | `production` / `staging` Environment Variables、PR はリポジトリ Variables | リリース管理者 |
 | `PRODUCTION_API_BASE_URL` | production API の HTTPS ベースURL | `production` Environment Variables | サーバー運用責任者とリリース管理者 |
-| `STAGING_API_BASE_URL` | staging API の HTTPS ベースURL | `production` Environment Variables またはローカル環境 | サーバー運用責任者とリリース管理者 |
+| `STAGING_API_BASE_URL` | PR staging および production 品質ゲートの比較対象となる staging API HTTPS ベースURL | `production` Environment Variables と PR 用リポジトリ Variables（または組織 Variables）、ローカルは `local.properties` | サーバー運用責任者とリリース管理者 |
 | `FIREBASE_APP_ID_PRODUCTION` | production Firebase Android App ID の照合値 | `production` Environment Variables | Firebase 管理者とリリース管理者 |
+| `STAGING_GOOGLE_SERVICES_JSON_BASE64` | PR staging flavor のクライアント設定を一時復元する値 | リポジトリ Variables（または組織 Variables）。workflow 実行時だけ一時ファイルへ復元 | Firebase 管理者とリリース管理者 |
+| `FIREBASE_APP_ID_STAGING` | staging Firebase Android App ID | `staging` Environment Variables | Firebase 管理者とリリース管理者 |
+| `FIREBASE_TESTER_GROUPS_STAGING` | staging 配布先 tester group | `staging` Environment Variables | QA 管理者とリリース管理者 |
 
 ### Secrets
 
 | 名前 | 用途 | 設定場所 | 更新責任 |
 | --- | --- | --- | --- |
 | `PRODUCTION_GOOGLE_SERVICES_JSON_BASE64` | production Firebase Android 設定の一時復元 | `production` Environment Secrets | Firebase 管理者 |
-| `ANDROID_UPLOAD_KEYSTORE_BASE64` | production AAB 署名用 keystore の一時復元 | `production` Environment Secrets | Android リリース管理者 |
-| `ANDROID_UPLOAD_KEY_ALIAS` | 署名鍵 alias | `production` Environment Secrets | Android リリース管理者 |
-| `ANDROID_UPLOAD_KEYSTORE_PASSWORD` | keystore の復号 | `production` Environment Secrets | Android リリース管理者 |
-| `ANDROID_UPLOAD_KEY_PASSWORD` | 署名鍵の復号 | `production` Environment Secrets | Android リリース管理者 |
+| `ANDROID_UPLOAD_KEYSTORE_BASE64` | production AAB / staging APK 署名用 keystore の一時復元 | `production` / `staging` Environment Secrets | Android リリース管理者 |
+| `ANDROID_UPLOAD_KEY_ALIAS` | production / staging 署名鍵 alias | `production` / `staging` Environment Secrets | Android リリース管理者 |
+| `ANDROID_UPLOAD_KEYSTORE_PASSWORD` | production / staging keystore の復号 | `production` / `staging` Environment Secrets | Android リリース管理者 |
+| `ANDROID_UPLOAD_KEY_PASSWORD` | production / staging 署名鍵の復号 | `production` / `staging` Environment Secrets | Android リリース管理者 |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Google Play 内部テストへの配布認証 | `production` Environment Secrets | Play Console 管理者 |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | staging Firebase App Distribution 最終配布認証 | `staging` Environment Secrets | Firebase 管理者 |
 
 Secrets は必要な step の `env` または Action 入力にだけ渡します。値の echo、artifact 化、例外メッセージへの出力を禁止します。
 
 ## 初期設定
 
-1. GitHub に `production` Environment を作成し、必要な承認者と branch 制限を設定します。
-2. Variables を登録します。API URL は HTTPS、userinfo・query・fragment・末尾 `/` を含めず、production と staging は異なる値にします。
-3. Firebase 管理者が production の Android 設定を Secret として登録します。品質ゲートは package と App ID の対応を検証します。
-4. Android リリース管理者が署名用 Secrets を登録します。実鍵はローカル・リポジトリ・ログへ保存しません。
-5. Play Console で package `com.simplesubscriptionmanager` のアプリと `internal` track を用意し、配布専用サービスアカウントへ必要最小限の権限を付与します。認証 Secret は `PLAY_SERVICE_ACCOUNT_JSON` として登録します。
-6. flavor は `staging` と `production` を使用します。production の品質ゲートは production Environment の設定が揃った場合だけ実行します。
+1. GitHub に `production` Environment を作成し、必要な承認者と `main` branch 制限を設定します。
+2. GitHub に `staging` Environment を作成し、配布を許可する `main` branch 制限と必要な承認者を設定します。staging 配布 workflow はこの Environment に紐付きます。
+3. Variables を登録します。API URL は HTTPS、userinfo・query・fragment・末尾 `/` を含めず、production と staging は異なる値にします。`STAGING_API_BASE_URL` を省略した場合は、アプリと production 検証で `https://ssm-stg.wackwack.net` を既定値として使用します。
+4. Firebase 管理者が production の Android 設定を Secret として登録します。品質ゲートは package と App ID の対応を検証します。
+5. Android リリース管理者が production と staging の署名用 Secrets を各 Environment へ登録します。実鍵はローカル・リポジトリ・ログへ保存しません。
+6. Play Console で package `com.simplesubscriptionmanager` のアプリと `internal` track を用意し、配布専用サービスアカウントへ必要最小限の権限を付与します。認証 Secret は `PLAY_SERVICE_ACCOUNT_JSON` として登録します。
+7. flavor は `staging` と `production` を使用します。production の品質ゲートは production Environment の設定が揃った場合だけ実行します。
 
 ## CI 実行とローカル実行
 
@@ -73,28 +82,29 @@ scripts/test_github_documentation.sh
 
 CI では `VERSION_MAJOR=1`、`VERSION_MINOR=4`、品質ゲート run number が `27` の場合、versionName は `1.4.27`、versionCode は `27` になります。ローカルでは `localVersionName=0.9`、`localVersionCode=12` を指定した場合、versionName は `0.9`、versionCode は `12` です。ローカル値を何も指定しない場合の既定値は versionName `0.1`、versionCode `1` です。CI の動的値とローカルの静的値を同じ成果物へ混在させません。
 
-Firebase CLI は現行 workflow の必須依存ではありません。導入または手動更新する場合は、workflow とローカルで同じ明示的な CLI バージョンを固定し、取得元を HTTPS に限定して checksum を検証し、実行前に `firebase --version` が期待値と一致することを確認します。更新はレビュー済みの依存更新 PR で行い、更新後に production 設定検証を再実行します。手動更新は次の手順で行います。
+staging 配布 workflow は、PR 成果物に含まれる承認済み依存 lock（SHA-256 `3efb6a5cad832881099e3d4d7894dffb9e75fbf09eed0f6f48be1c9ab810ce38`）を検証して `npm ci --ignore-scripts` を実行します。`npm ci` はlock内の各依存のSRI integrityで実体を固定します。これとは別にFirebase CLI `15.28.2` の npm tarballを固定 SHA-256 (`200d7ff9fdeb1b88446386b1b0f3d0b5d0739920e11ac0b5fdbcb13a42576b7d`) で検証します。これらは秘密値なしの step で実施し、`firebase --version` を確認した実行ファイルだけを最後のサービスアカウント Secret 使用 step から呼び出します。production 品質ゲートと Play 配布は Firebase CLI を使用しません。更新はレビュー済み PR でバージョン、checksum、lock、検証テストを同時に変更し、staging 配布を再実行します。手動更新は次の手順で行います。
 
 ```sh
 FIREBASE_CLI_VERSION=<承認済み固定版>
 FIREBASE_CLI_SHA256=<公式公開checksum>
 tmp_dir="$(mktemp -d)"
 cd "$tmp_dir"
-npm pack --ignore-scripts "firebase-tools@${FIREBASE_CLI_VERSION}"
+npm pack --ignore-scripts --pack-destination "$tmp_dir" "firebase-tools@${FIREBASE_CLI_VERSION}"
 printf '%s  %s\n' "$FIREBASE_CLI_SHA256" "firebase-tools-${FIREBASE_CLI_VERSION}.tgz" | sha256sum --check --status
-npm install --prefix "$tmp_dir/cli" --ignore-scripts "./firebase-tools-${FIREBASE_CLI_VERSION}.tgz"
+npm install --prefix "$tmp_dir/cli" --ignore-scripts --package-lock=true --audit=false --fund=false "./firebase-tools-${FIREBASE_CLI_VERSION}.tgz"
 test "$("$tmp_dir/cli/node_modules/.bin/firebase" --version)" = "$FIREBASE_CLI_VERSION"
 ```
 
 checksum は公式配布物から取得して PR に記録し、コマンド実行時に secret を環境変数へ渡しません。検証失敗時は更新を取り込まず、成功時だけ品質ゲートの設定検証を再実行します。
+承認済みの lock は `.github/firebase-cli/package-lock.json` として管理し、更新時は同ディレクトリの `package.json` と lock を `--save-exact` で更新したうえで、PR 成果物へ含める lock/package の SHA-256 と workflow の期待値を同じ PR で変更します。構成テストと staging 配布の dry-run 相当検証が成功するまで更新を承認しません。
 
 ## Staging / production / Play の runbook
 
 ### Staging
 
-1. `STAGING_API_BASE_URL` をローカル環境変数または `local.properties` の `stagingApiBaseUrl` に設定します。未設定時は既定の staging API URL が使われます。HTTPS、query/fragment/userinfo なし、末尾 `/` なしであることを確認します。
-2. staging Firebase Android 設定を端末試験環境へ別途配置します。これは GitHub の production Secrets ではなく、バージョン管理対象外のローカル設定です。設定の package は staging flavor の applicationId suffix と一致させます。
-3. `staging` flavor を build し、接続端末を `ANDROID_SERIAL` で指定して UI テストを実行します。
+1. PR の CI 実行には repository/org Variables の `STAGING_API_BASE_URL` と staging Firebase Android 設定値を用意します。ローカルでは `local.properties` の `stagingApiBaseUrl` も使用できます。URL未設定時は `https://ssm-stg.wackwack.net` を使用し、Firebase設定未設定時はジョブを失敗させます。値をログへ出力せず、URL は HTTPS、query/fragment/userinfo なし、末尾 `/` なしであることを確認します。
+2. `android-pr.yml` を `main` 対象の同一リポジトリ PR で実行し、unit test、lint、staging release APK と metadata/SHA-256、承認済みCLI lockの成功を確認します。成果物は14日間だけ保存されます。
+3. PR workflow の成功完了を受けて `android-staging-distribute.yml` が起動します。staging Environment Variables/Secrets を使い、run と PR の provenance、成果物 identity、署名を検証してから、固定lock・checksum 検証済み Firebase CLI で App Distribution の `completed` 配布を行います。
 4. API 接続先と package を確認し、production 用設定を staging 端末へ混在させません。staging build は Play の production/internal track へ配布しません。
 
 ```sh

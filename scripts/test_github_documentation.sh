@@ -8,7 +8,7 @@ DEPENDABOT="$ROOT/.github/dependabot.yml"
 assert_contains() {
     local file="$1"
     local pattern="$2"
-    grep -Eq "$pattern" "$file" || {
+    grep -Eq -- "$pattern" "$file" || {
         echo "missing '$pattern' in $file" >&2
         exit 1
     }
@@ -17,7 +17,7 @@ assert_contains() {
 assert_not_contains() {
     local file="$1"
     local pattern="$2"
-    if grep -Eiq "$pattern" "$file"; then
+    if grep -Eiq -- "$pattern" "$file"; then
         echo "unexpected '$pattern' in $file" >&2
         exit 1
     fi
@@ -27,6 +27,8 @@ test -f "$DOC"
 test -f "$DEPENDABOT"
 assert_contains "$DOC" 'android-production\.yml'
 assert_contains "$DOC" 'android-play-internal\.yml'
+assert_contains "$DOC" 'android-pr\.yml'
+assert_contains "$DOC" 'android-staging-distribute\.yml'
 assert_contains "$DOC" 'workflow_dispatch'
 assert_contains "$DOC" 'contents: read'
 assert_contains "$DOC" 'actions: read'
@@ -44,6 +46,10 @@ assert_contains "$DOC" 'checksum'
 assert_contains "$DOC" 'npm pack --ignore-scripts'
 assert_contains "$DOC" 'sha256sum --check --status'
 assert_contains "$DOC" 'npm install --prefix'
+assert_contains "$DOC" 'SRI integrity'
+assert_contains "$DOC" 'npm ci --ignore-scripts'
+assert_contains "$DOC" '\.github/firebase-cli/package-lock\.json'
+assert_contains "$DOC" '--save-exact'
 assert_contains "$DOC" 'versionName'
 assert_contains "$DOC" 'versionCode'
 assert_contains "$DOC" '1\.4\.27'
@@ -52,6 +58,12 @@ assert_contains "$DOC" '0\.1'
 assert_contains "$DOC" 'versionName `0\.1`、versionCode `1`'
 assert_contains "$DOC" 'localVersionCode'
 assert_contains "$DOC" 'STAGING_API_BASE_URL'
+assert_contains "$DOC" 'https://ssm-stg\.wackwack\.net'
+assert_contains "$DOC" 'STAGING_GOOGLE_SERVICES_JSON_BASE64'
+assert_contains "$DOC" 'FIREBASE_APP_ID_STAGING'
+assert_contains "$DOC" 'FIREBASE_TESTER_GROUPS_STAGING'
+assert_contains "$DOC" 'FIREBASE_SERVICE_ACCOUNT_JSON'
+assert_contains "$DOC" 'ANDROID_UPLOAD_KEYSTORE_BASE64'
 assert_contains "$DOC" 'local\.properties'
 assert_contains "$DOC" 'stagingApiBaseUrl'
 assert_contains "$DOC" 'staging flavor'
@@ -67,6 +79,7 @@ assert_contains "$DOC" 'UI テストが遅延'
 assert_contains "$DOC" 'Firebase 障害'
 assert_contains "$DOC" 'Play 障害'
 assert_contains "$DOC" '漏えい'
+assert_contains "$DOC" 'cancel-in-progress: true'
 assert_not_contains "$DOC" 'BEGIN (RSA|OPENSSH|PRIVATE) KEY'
 assert_not_contains "$DOC" 'AIza[0-9A-Za-z_-]{20,}'
 
@@ -87,15 +100,25 @@ assert "day" not in entry["schedule"]
 print("Dependabot configuration passed")
 PY
 
-python3 - "$ROOT/.github/workflows/android-production.yml" "$ROOT/.github/workflows/android-play-internal.yml" "$DOC" <<'PY'
+python3 - "$ROOT/.github/workflows/android-pr.yml" "$ROOT/.github/workflows/android-staging-distribute.yml" "$ROOT/.github/workflows/android-production.yml" "$ROOT/.github/workflows/android-play-internal.yml" "$DOC" <<'PY'
 import sys
 from pathlib import Path
 import yaml
 
-production = yaml.safe_load(Path(sys.argv[1]).read_text())
-play = yaml.safe_load(Path(sys.argv[2]).read_text())
-doc_lines = Path(sys.argv[3]).read_text().splitlines()
-play_rows = [line for line in doc_lines if "`android-play-internal.yml`" in line]
+pr = yaml.safe_load(Path(sys.argv[1]).read_text())
+staging = yaml.safe_load(Path(sys.argv[2]).read_text())
+production = yaml.safe_load(Path(sys.argv[3]).read_text())
+play = yaml.safe_load(Path(sys.argv[4]).read_text())
+doc_lines = Path(sys.argv[5]).read_text().splitlines()
+pr_rows = [line for line in doc_lines if line.startswith("| `android-pr.yml` ")]
+staging_rows = [line for line in doc_lines if line.startswith("| `android-staging-distribute.yml` ")]
+play_rows = [line for line in doc_lines if line.startswith("| `android-play-internal.yml` ")]
+assert len(pr_rows) == 1
+assert "`contents: read`" in pr_rows[0]
+assert len(staging_rows) == 1
+assert "`actions: read`" in staging_rows[0]
+assert "`pull-requests: read`" in staging_rows[0]
+assert "`contents: read`" not in staging_rows[0]
 assert len(play_rows) == 1
 assert "`actions: read`" in play_rows[0]
 assert "`contents: read`" in play_rows[0]
@@ -106,6 +129,18 @@ def events(document):
 
 production_events = events(production)
 play_events = events(play)
+pr_events = events(pr)
+staging_events = events(staging)
+assert pr["permissions"] == {"contents": "read"}
+assert "pull_request" in pr_events
+assert pr["jobs"]["quality-and-staging-apk"]["env"]["STAGING_API_BASE_URL"]
+assert pr["concurrency"]["cancel-in-progress"] is True
+assert staging["permissions"] == {"actions": "read", "pull-requests": "read"}
+assert "workflow_run" in staging_events
+assert staging["concurrency"]["cancel-in-progress"] is False
+staging_steps = staging["jobs"]["validate-sign-and-distribute"]["steps"]
+assert any(step.get("name") == "Install and verify pinned Firebase CLI" for step in staging_steps)
+assert any(step.get("name") == "Distribute signed staging APK" for step in staging_steps)
 assert production["permissions"] == {"contents": "read"}
 assert "push" in production_events and "workflow_dispatch" in production_events
 assert production_events["push"]["branches"] == ["main"]
