@@ -61,8 +61,14 @@ if (uploadSigningConfigured) {
     }
 }
 
-if (providers.gradleProperty("productionGate").orNull == "true") {
-    BuildConfiguration.requireProductionUrl(configuredProductionApiBaseUrl.orEmpty(), stagingApiBaseUrl)
+val productionGate = providers.gradleProperty("productionGate").orNull == "true"
+gradle.taskGraph.whenReady {
+    if (allTasks.any { it.name.contains("production", ignoreCase = true) }) {
+        BuildConfiguration.requireProductionUrl(
+            if (productionGate) configuredProductionApiBaseUrl.orEmpty() else productionApiBaseUrl,
+            stagingApiBaseUrl,
+        )
+    }
 }
 
 android {
