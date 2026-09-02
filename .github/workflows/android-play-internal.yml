@@ -1,0 +1,153 @@
+name: Android Play internal distribution
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_version_code:
+        description: "配布対象として確認したproduction品質ゲートのversionCode"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: android-play-internal
+  cancel-in-progress: false
+
+jobs:
+  verify-and-upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: production
+    steps:
+      - name: Check out workflow verification helpers
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Find the latest successful main production gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/play_internal_verification.sh
+          require_main_ref
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android-production.yml/runs?branch=main&status=success&per_page=100")"
+          source_run="$(select_latest_quality_gate <<<"$runs")"
+          test -n "$source_run"
+          {
+            echo "QUALITY_GATE_RUN_ID=$(jq -r '.id' <<<"$source_run")"
+            echo "QUALITY_GATE_RUN_NUMBER=$(jq -r '.run_number' <<<"$source_run")"
+            echo "QUALITY_GATE_HEAD_SHA=$(jq -r '.head_sha' <<<"$source_run")"
+            echo "QUALITY_GATE_RUN_ATTEMPT=$(jq -r '.run_attempt' <<<"$source_run")"
+          } >> "$GITHUB_ENV"
+
+      - name: Verify source run provenance and exact artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/play_internal_verification.sh
+          test "$QUALITY_GATE_RUN_ATTEMPT" = "1"
+          source_run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QUALITY_GATE_RUN_ID")"
+          verify_quality_gate_source_run \
+            "$source_run" "$QUALITY_GATE_RUN_ID" "$QUALITY_GATE_RUN_NUMBER" "$QUALITY_GATE_HEAD_SHA"
+          artifacts="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QUALITY_GATE_RUN_ID/artifacts?per_page=100")"
+          artifact_id="$(select_exact_quality_gate_artifact \
+            "$artifacts" "production-release-$QUALITY_GATE_RUN_ID")"
+          test -n "$artifact_id"
+          echo "QUALITY_GATE_ARTIFACT_ID=$artifact_id" >> "$GITHUB_ENV"
+
+      - name: Download the verified production artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: production-release-${{ env.QUALITY_GATE_RUN_ID }}
+          path: verified-artifact
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.QUALITY_GATE_RUN_ID }}
+
+      - name: Install pinned bundletool for AAB identity verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundletool_version="1.17.2"
+          bundletool_url="https://github.com/google/bundletool/releases/download/${bundletool_version}/bundletool-all-${bundletool_version}.jar"
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 60 --retry 3 \
+            --output "$RUNNER_TEMP/bundletool.jar" "$bundletool_url"
+          printf '%s  %s\n' \
+            '2d4ad908faea64047c1cc9cb747e6aa667c6ab192e09607bd16b67246a8cd6ae' \
+            "$RUNNER_TEMP/bundletool.jar" | sha256sum --check --status
+          test -s "$RUNNER_TEMP/bundletool.jar"
+
+      - name: Verify AAB provenance, integrity, and duplicate guards
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_VERSION_CODE: ${{ inputs.expected_version_code }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/play_internal_verification.sh
+          verify_aab_artifact \
+            verified-artifact "$GITHUB_REPOSITORY" "$QUALITY_GATE_RUN_ID" \
+            "$QUALITY_GATE_HEAD_SHA" "$QUALITY_GATE_RUN_NUMBER" \
+            "$EXPECTED_VERSION_CODE" "$RUNNER_TEMP/bundletool.jar"
+
+          records="$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" | jq -s \
+            '{artifacts: [.[].artifacts[]]}')"
+          while IFS=$'\t' read -r record_id record_name; do
+            test -n "$record_id"
+            record_archive="$RUNNER_TEMP/play-record-$record_id.zip"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$record_id/zip" > "$record_archive"
+            test "$(unzip -Z1 "$record_archive" | grep -Fx 'play-internal-deployment-record.json' | wc -l | tr -d '[:space:]')" = "1"
+            record_json="$RUNNER_TEMP/play-record-$record_id.json"
+            unzip -p "$record_archive" play-internal-deployment-record.json > "$record_json"
+            verify_distribution_record_schema "$record_json"
+            duplicate_fields="$(record_duplicate_fields \
+              "$record_json" "$QUALITY_GATE_RUN_ID" "$QUALITY_GATE_HEAD_SHA" "$EXPECTED_VERSION_CODE")"
+            if [[ -n "$duplicate_fields" ]]; then
+              echo "安全停止: 過去の配布記録 $record_name ($duplicate_fields) が今回の品質ゲート/コミット/versionCode と重複するため、再配布を実行しません。" >&2
+              exit 1
+            fi
+          done < <(jq -r '
+            .artifacts[]
+            | select(.expired == false)
+            | select(.name | startswith("play-internal-deployment-record-"))
+            | [.id, .name] | @tsv' <<<"$records")
+
+      - name: Upload verified production AAB to Play internal completed
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.simplesubscriptionmanager
+          releaseFiles: verified-artifact/production-release.aab
+          track: internal
+          status: completed
+
+      - name: Persist internal distribution provenance
+        if: success()
+        env:
+          EXPECTED_VERSION_CODE: ${{ inputs.expected_version_code }}
+          QUALITY_GATE_RUN_ID: ${{ env.QUALITY_GATE_RUN_ID }}
+          QUALITY_GATE_HEAD_SHA: ${{ env.QUALITY_GATE_HEAD_SHA }}
+          QUALITY_GATE_RUN_NUMBER: ${{ env.QUALITY_GATE_RUN_NUMBER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/play_internal_verification.sh
+          write_distribution_record play-internal-deployment-record.json
+
+      - name: Upload internal distribution provenance
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: play-internal-deployment-record-${{ env.QUALITY_GATE_RUN_ID }}-${{ inputs.expected_version_code }}
+          path: play-internal-deployment-record.json
+          if-no-files-found: error
+          retention-days: 90

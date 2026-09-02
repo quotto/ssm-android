@@ -1,13 +1,68 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
 
-// Local JVM tests do not need Firebase resources. The normal Android build always
-// applies this plugin and validates the checked-out staging configuration.
+// Local JVM tests do not need Firebase resources. Release workflows provide the
+// matching protected Firebase configuration outside version control.
 if (!project.hasProperty("skipGoogleServices")) {
     apply(plugin = "com.google.gms.google-services")
+}
+
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) {
+        file.inputStream().use(::load)
+    }
+}
+
+fun configuredValue(name: String, environmentName: String = name): String? =
+    providers.gradleProperty(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: providers.environmentVariable(environmentName).orNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: localProperties.getProperty(name)?.trim()?.takeIf { it.isNotEmpty() }
+
+val appVersion = BuildConfiguration.resolveVersion(
+    environment = listOf(
+        "GITHUB_ACTIONS",
+        "VERSION_MAJOR",
+        "VERSION_MINOR",
+        "GITHUB_RUN_NUMBER",
+    ).mapNotNull { name ->
+        providers.environmentVariable(name).orNull?.let { name to it }
+    }.toMap(),
+    properties = listOf("localVersionName", "localVersionCode").mapNotNull { name ->
+        configuredValue(name)?.let { name to it }
+    }.toMap(),
+)
+
+val stagingApiBaseUrl = configuredValue("stagingApiBaseUrl", "STAGING_API_BASE_URL")
+    ?: "https://ssm-stg.wackwack.net"
+BuildConfiguration.requireStagingUrl(stagingApiBaseUrl)
+val configuredProductionApiBaseUrl = configuredValue("productionApiBaseUrl", "PRODUCTION_API_BASE_URL")
+// A non-routable value keeps local productionDebug unit tests deterministic;
+// productionGate always requires the protected real endpoint below.
+val productionApiBaseUrl = configuredProductionApiBaseUrl ?: "https://production.invalid"
+val uploadKeystorePath = configuredValue("androidUploadKeystorePath", "ANDROID_UPLOAD_KEYSTORE_PATH")
+val uploadKeyAlias = configuredValue("androidUploadKeyAlias", "ANDROID_UPLOAD_KEY_ALIAS")
+val uploadKeystorePassword = configuredValue("androidUploadKeystorePassword", "ANDROID_UPLOAD_KEYSTORE_PASSWORD")
+val uploadKeyPassword = configuredValue("androidUploadKeyPassword", "ANDROID_UPLOAD_KEY_PASSWORD")
+val uploadSigningConfigured = listOf(
+    uploadKeystorePath,
+    uploadKeyAlias,
+    uploadKeystorePassword,
+    uploadKeyPassword,
+).all { !it.isNullOrBlank() }
+if (uploadSigningConfigured) {
+    require(rootProject.file(uploadKeystorePath!!).isFile) {
+        "androidUploadKeystorePath must point to an existing keystore"
+    }
+}
+
+if (providers.gradleProperty("productionGate").orNull == "true") {
+    BuildConfiguration.requireProductionUrl(configuredProductionApiBaseUrl.orEmpty(), stagingApiBaseUrl)
 }
 
 android {
@@ -18,18 +73,64 @@ android {
         applicationId = "com.simplesubscriptionmanager"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
-        buildConfigField("String", "API_BASE_URL", "\"https://ssm-stg.wackwack.net\"")
+        versionCode = appVersion.code
+        versionName = appVersion.name
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
+    }
+
+    flavorDimensions += "environment"
+
+    productFlavors {
+        create("staging") {
+            dimension = "environment"
+            applicationIdSuffix = ".staging"
+            buildConfigField("String", "API_BASE_URL", "\"$stagingApiBaseUrl\"")
+        }
+        create("production") {
+            dimension = "environment"
+            buildConfigField("String", "API_BASE_URL", "\"${productionApiBaseUrl.orEmpty()}\"")
+        }
+    }
+
+    signingConfigs {
+        if (uploadSigningConfigured) {
+            create("upload") {
+                storeFile = rootProject.file(uploadKeystorePath!!)
+                storePassword = uploadKeystorePassword
+                keyAlias = uploadKeyAlias
+                keyPassword = uploadKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (uploadSigningConfigured) {
+                signingConfig = signingConfigs.getByName("upload")
+            }
+        }
+    }
+
+    // The production gate runs the same instrumentation suite on both supported
+    // API boundaries. The workflow supplies the software-rendering emulator flag.
+    testOptions {
+        managedDevices {
+            localDevices {
+                create("pixelApi31") {
+                    device = "Pixel 2"
+                    apiLevel = 31
+                    systemImageSource = "aosp"
+                }
+                create("pixelApi36") {
+                    device = "Pixel 2"
+                    apiLevel = 36
+                    systemImageSource = "aosp"
+                }
+            }
         }
     }
 
@@ -47,6 +148,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.navigation:navigation-compose:2.9.6")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
@@ -68,4 +170,24 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.7.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+// Keep the repository's established generic task names usable after adding
+// environment flavors. Each alias runs both variants so no environment can be
+// omitted accidentally from local verification.
+tasks.register("testDebugUnitTest") {
+    group = "verification"
+    dependsOn("testStagingDebugUnitTest", "testProductionDebugUnitTest")
+}
+tasks.register("lintDebug") {
+    group = "verification"
+    dependsOn("lintStagingDebug", "lintProductionDebug")
+}
+tasks.register("connectedDebugAndroidTest") {
+    group = "verification"
+    dependsOn("connectedStagingDebugAndroidTest", "connectedProductionDebugAndroidTest")
+}
+tasks.register("assembleDebugAndroidTest") {
+    group = "build"
+    dependsOn("assembleStagingDebugAndroidTest", "assembleProductionDebugAndroidTest")
 }

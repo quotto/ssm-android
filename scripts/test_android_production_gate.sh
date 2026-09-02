@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORKFLOW="$ROOT/.github/workflows/android-production.yml"
+GRADLE="$ROOT/app/build.gradle.kts"
+
+assert_contains() {
+    local file="$1"
+    local pattern="$2"
+    grep -Eq "$pattern" "$file" || {
+        echo "missing '$pattern' in $file" >&2
+        exit 1
+    }
+}
+
+assert_not_contains() {
+    local file="$1"
+    local pattern="$2"
+    if grep -Eq "$pattern" "$file"; then
+        echo "unexpected '$pattern' in $file" >&2
+        exit 1
+    fi
+}
+
+assert_contains "$WORKFLOW" 'push:'
+assert_contains "$WORKFLOW" 'branches:'
+assert_contains "$WORKFLOW" 'main'
+assert_contains "$WORKFLOW" 'cancel-in-progress: false'
+assert_contains "$WORKFLOW" 'PRODUCTION_API_BASE_URL'
+assert_contains "$WORKFLOW" 'FIREBASE_APP_ID_PRODUCTION'
+assert_contains "$WORKFLOW" 'PRODUCTION_GOOGLE_SERVICES_JSON_BASE64'
+assert_contains "$WORKFLOW" 'PIPESTATUS\[1\]'
+assert_contains "$WORKFLOW" 'sdkmanager_status'
+assert_contains "$WORKFLOW" 'set \+e'
+assert_contains "$WORKFLOW" 'test "\$sdkmanager_status" -eq 0'
+assert_contains "$WORKFLOW" 'mobilesdk_app_id'
+assert_contains "$WORKFLOW" 'parsed.username is not None'
+assert_contains "$WORKFLOW" 'parsed.password is not None'
+assert_contains "$WORKFLOW" 'pixelApi31ProductionDebugAndroidTest'
+assert_contains "$WORKFLOW" 'pixelApi36ProductionDebugAndroidTest'
+assert_contains "$WORKFLOW" 'swiftshader_indirect'
+assert_contains "$WORKFLOW" 'bundleProductionRelease'
+assert_contains "$WORKFLOW" 'retention-days: 14'
+assert_contains "$WORKFLOW" 'if: failure\(\)'
+assert_contains "$WORKFLOW" 'jarsigner -verify'
+assert_contains "$WORKFLOW" 'production-release.metadata.json'
+assert_contains "$GRADLE" 'create\("pixelApi31"\)'
+assert_contains "$GRADLE" 'apiLevel = 31'
+assert_contains "$GRADLE" 'create\("pixelApi36"\)'
+assert_contains "$GRADLE" 'apiLevel = 36'
+assert_contains "$GRADLE" 'create\("production"\)'
+assert_contains "$GRADLE" 'productionGate'
+assert_contains "$ROOT/buildSrc/src/main/kotlin/BuildConfiguration.kt" 'uri.userInfo == null'
+
+secret_env_count="$(grep -c 'PRODUCTION_GOOGLE_SERVICES_JSON_BASE64:.*secrets\.' "$WORKFLOW")"
+test "$secret_env_count" = "1"
+restore_line="$(grep -n 'Restore production Firebase configuration' "$WORKFLOW" | cut -d: -f1)"
+secret_line="$(grep -n 'PRODUCTION_GOOGLE_SERVICES_JSON_BASE64:.*secrets\.' "$WORKFLOW" | cut -d: -f1)"
+test "$secret_line" -gt "$restore_line"
+
+if grep -ERq 'uses: [^[:space:]]+@v[0-9]+' "$ROOT/.github/workflows"; then
+    echo "GitHub Actions must be pinned to commit SHAs" >&2
+    exit 1
+fi
+
+echo "Android production gate configuration tests passed"

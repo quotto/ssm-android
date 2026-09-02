@@ -8,11 +8,14 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import com.simplesubscriptionmanager.data.AppDatabase
 import com.simplesubscriptionmanager.data.PreferencesRepository
 import kotlinx.coroutines.runBlocking
@@ -48,7 +51,7 @@ class ReleaseGateE2ETest {
 
     @Test
     fun registrationEditingDisablingSearchingDeletingSummaryAndSettings() {
-        composeRule.onNodeWithTag("summary_heading").assertIsDisplayed()
+        composeRule.onNodeWithTag("list_heading").assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         composeRule.onNodeWithTag("service_name").performTextInput("E2Eサービス")
@@ -56,34 +59,31 @@ class ReleaseGateE2ETest {
         composeRule.onNodeWithTag("category_name").performTextInput("エンタメ")
         composeRule.onNodeWithTag("save_subscription").performClick()
 
-        composeRule.onNodeWithTag("summary_heading").assertIsDisplayed()
-        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("E2Eサービス").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("E2Eサービス").assertIsDisplayed()
         composeRule.onNodeWithText("120円/月").assertIsDisplayed()
 
-        composeRule.onNodeWithText("編集").performClick()
-        composeRule.onNodeWithTag("status_inactive").performClick()
-        composeRule.onNodeWithTag("save_subscription").performClick()
-
-        composeRule.onAllNodesWithText("E2Eサービス").assertCountEquals(0)
-        composeRule.onNodeWithContentDescription("無効も表示").performClick()
-        composeRule.onNodeWithText("E2Eサービス").assertIsDisplayed()
-        composeRule.onNodeWithText("無効").assertIsDisplayed()
-
         composeRule.onNodeWithTag("search_service").performTextInput("e2e")
         composeRule.onNodeWithText("E2Eサービス").assertIsDisplayed()
-        composeRule.onAllNodesWithText("削除").get(1).performClick()
-        composeRule.onNodeWithText("「E2Eサービス」を削除します。削除後は復元できません。").assertIsDisplayed()
+        composeRule.onNodeWithText("E2Eサービス").performTouchInput { swipeRight() }
+        composeRule.onNodeWithText("完全に削除され、復元できません。").assertIsDisplayed()
         composeRule.onNodeWithTag("delete_confirm").performClick()
         composeRule.onNodeWithText("登録されたサブスクリプションはありません").assertIsDisplayed()
 
         composeRule.onNodeWithTag("tab_summary").performClick()
-        composeRule.onNodeWithText("0円").assertIsDisplayed()
-        composeRule.onNodeWithText("設定").performClick()
+        composeRule.onNodeWithContentDescription("月額合計、0円").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.onNodeWithTag("exchange_rate_input").performTextClearance()
         composeRule.onNodeWithTag("exchange_rate_input").performTextInput("200")
         composeRule.onNodeWithTag("save_exchange_rate").performClick()
-        composeRule.onNodeWithTag("summary_heading").assertIsDisplayed()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test

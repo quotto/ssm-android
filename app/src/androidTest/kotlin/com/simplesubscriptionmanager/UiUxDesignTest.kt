@@ -1,0 +1,260 @@
+package com.simplesubscriptionmanager
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import android.content.Context
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.activity.compose.setContent
+import androidx.test.core.app.ApplicationProvider
+import com.simplesubscriptionmanager.data.AppDatabase
+import com.simplesubscriptionmanager.data.toEntity
+import com.simplesubscriptionmanager.domain.BillingCycle
+import com.simplesubscriptionmanager.domain.Currency
+import com.simplesubscriptionmanager.domain.Subscription
+import com.simplesubscriptionmanager.domain.TotalYen
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+class UiUxDesignTest {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Before
+    fun clearSubscriptions() = runBlocking {
+        AppDatabase.getInstance(ApplicationProvider.getApplicationContext<Context>())
+            .openHelper.writableDatabase.execSQL("DELETE FROM subscriptions")
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun summaryUsesSingleChoiceSegmentedPeriodControl() {
+        composeRule.onNodeWithTag("tab_summary").performClick()
+        composeRule.onAllNodesWithText("有効な登録のみ").assertCountEquals(0)
+        composeRule.onNodeWithTag("period_monthly").assertIsSelected()
+        composeRule.onNodeWithTag("period_switch").assertIsNotSelected()
+        composeRule.onNodeWithTag("period_switch").performClick()
+        composeRule.onNodeWithContentDescription("年額合計、0円").assertIsDisplayed()
+        composeRule.onNodeWithTag("period_switch").assertIsSelected()
+    }
+
+    @Test
+    fun emptySummaryUsesInlinePrimaryActionWithoutFloatingButton() {
+        composeRule.activity.setContent {
+            SubscriptionManagerTheme {
+                SummaryScreen(
+                    state = com.simplesubscriptionmanager.ui.MainUiState(subscriptionsLoaded = true),
+                    onAdd = {},
+                )
+            }
+        }
+        composeRule.onAllNodesWithTag("summary_fab").assertCountEquals(0)
+        composeRule.onNodeWithTag("empty_add_subscription").assertIsDisplayed()
+    }
+
+    @Test
+    fun listUsesFilterChipAndIndependentSearchField() {
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.onNodeWithTag("search_service").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("無効も表示").assertIsNotSelected()
+        composeRule.onNodeWithContentDescription("無効も表示").performClick()
+        composeRule.onNodeWithContentDescription("無効も表示").assertIsSelected()
+    }
+
+    @Test
+    fun settingsIsOnlyReachableFromTopLevelNavigationBar() {
+        composeRule.onNodeWithTag("tab_summary").performClick()
+        composeRule.onAllNodesWithContentDescription("設定").assertCountEquals(1)
+        composeRule.onAllNodesWithText("設定").assertCountEquals(1)
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.onNodeWithTag("settings_heading").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_summary").performClick()
+        composeRule.onNodeWithTag("summary_heading").assertIsDisplayed()
+    }
+
+    @Test
+    fun summarySeparatesLoadingFromUnregisteredState() {
+        composeRule.activity.setContent {
+            SubscriptionManagerTheme {
+                SummaryScreen(
+                    state = com.simplesubscriptionmanager.ui.MainUiState(subscriptionsLoaded = false),
+                    onAdd = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("summary_loading").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("empty_add_subscription").assertCountEquals(0)
+
+        composeRule.activity.setContent {
+            SubscriptionManagerTheme {
+                SummaryScreen(
+                    state = com.simplesubscriptionmanager.ui.MainUiState(subscriptionsLoaded = true),
+                    onAdd = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("empty_add_subscription").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("summary_loading").assertCountEquals(0)
+    }
+
+    @Test
+    fun lightAndDarkColorSchemesUseTheDocumentedRoles() {
+        var observedLight = Color.Unspecified
+        composeRule.activity.setContent {
+            SubscriptionManagerTheme(darkTheme = false) {
+                val primary = MaterialTheme.colorScheme.primary
+                SideEffect { observedLight = primary }
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(AppLightColorScheme.primary, observedLight)
+
+        var observedDark = Color.Unspecified
+        composeRule.activity.setContent {
+            SubscriptionManagerTheme(darkTheme = true) {
+                val primary = MaterialTheme.colorScheme.primary
+                SideEffect { observedDark = primary }
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(AppDarkColorScheme.primary, observedDark)
+        assertTrue(observedLight != observedDark)
+    }
+
+    @Test
+    fun subscriptionAmountIsReadableAndRowFocusOrderIsExplicit() {
+        val id = "550e8400-e29b-41d4-a716-446655440210"
+        runBlocking {
+            AppDatabase.getInstance(ApplicationProvider.getApplicationContext<Context>())
+                .subscriptionDao()
+                .insert(Subscription("読み上げサービス", BillingCycle.MONTHLY, 1200, Currency.JPY, categoryName = "動画", id = id).toEntity(now = 1_000, createdAt = 1_000))
+        }
+        composeRule.onNodeWithTag("tab_list").performClick()
+        val row = composeRule.onNodeWithTag("subscription_card_$id")
+        val semantics = row.fetchSemanticsNode().config
+        val description = semantics[SemanticsProperties.ContentDescription].joinToString()
+        assertTrue(description.startsWith("読み上げサービス"))
+        assertTrue(description.contains("1,200円/月"))
+        assertEquals(Role.Button, semantics[SemanticsProperties.Role])
+    }
+
+    @Test
+    fun invalidAmountPublishesAnErrorLiveRegion() {
+        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+        composeRule.onNodeWithTag("amount").performTextInput("abc")
+        val semantics = composeRule.onNodeWithTag("amount").fetchSemanticsNode().config
+        assertEquals(LiveRegionMode.Polite, semantics[SemanticsProperties.LiveRegion])
+        composeRule.onNodeWithTag("amount_error").assertIsDisplayed()
+    }
+
+    @Test
+    fun editFormUsesExternalLabelsTogglesCurrencySuffixesAndFixedSaveAction() {
+        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+        composeRule.onNodeWithText("サービス名").assertIsDisplayed()
+        composeRule.onNodeWithText("通貨").assertIsDisplayed()
+        composeRule.onNodeWithText("支払周期").assertIsDisplayed()
+        composeRule.onNodeWithText("費用").assertIsDisplayed()
+        composeRule.onNodeWithText("カテゴリ名（任意）").assertIsDisplayed()
+        composeRule.onNodeWithTag("currency_jpy").assertIsSelected()
+        composeRule.onNodeWithTag("currency_usd").assertIsDisplayed()
+        composeRule.onNodeWithTag("cycle_monthly").assertIsSelected()
+        composeRule.onNodeWithText("￥").assertIsDisplayed()
+        composeRule.onNodeWithText("/月").assertIsDisplayed()
+        composeRule.onNodeWithTag("save_subscription").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_list").assertIsDisplayed()
+        composeRule.onAllNodesWithText("キャンセル").assertCountEquals(0)
+    }
+
+    @Test
+    fun summaryHasOneHeadingAndReadsTotalAsLabelScopeAndValue() {
+        composeRule.activity.setContent {
+            SubscriptionManagerTheme {
+                SummaryScreen(
+                    state = com.simplesubscriptionmanager.ui.MainUiState(
+                        subscriptionsLoaded = true,
+                        monthlyTotal = Result.success(TotalYen(1_200)),
+                    ),
+                    onAdd = {},
+                )
+            }
+        }
+        composeRule.onAllNodesWithText("サマリー").assertCountEquals(1)
+        val totalSemantics = composeRule.onNodeWithTag("summary_total_amount").fetchSemanticsNode().config
+        assertEquals("月額合計、1,200円", totalSemantics[SemanticsProperties.ContentDescription].joinToString())
+    }
+
+    @Test
+    fun longServiceNameIsEllipsizedVisuallyButRetainedForTalkBack() {
+        val id = "550e8400-e29b-41d4-a716-446655440211"
+        val fullName = "非常に長いサービス名称".repeat(8)
+        runBlocking {
+            AppDatabase.getInstance(ApplicationProvider.getApplicationContext<Context>())
+                .subscriptionDao()
+                .insert(Subscription(fullName, BillingCycle.MONTHLY, 100, Currency.JPY, id = id).toEntity(now = 1_000, createdAt = 1_000))
+        }
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("subscription_card_$id").fetchSemanticsNodes().isNotEmpty()
+        }
+        val rowSemantics = composeRule.onNodeWithTag("subscription_card_$id").fetchSemanticsNode().config
+        assertTrue(rowSemantics[SemanticsProperties.ContentDescription].joinToString().contains(fullName))
+    }
+
+    @Test
+    fun longCategoryKeepsAmountVisibleAsThePrimaryValue() {
+        val id = "550e8400-e29b-41d4-a716-446655440212"
+        val longCategory = "カテゴリ".repeat(25)
+        runBlocking {
+            AppDatabase.getInstance(ApplicationProvider.getApplicationContext<Context>())
+                .subscriptionDao()
+                .insert(Subscription("長カテゴリサービス", BillingCycle.MONTHLY, 1000, Currency.JPY, categoryName = longCategory, id = id).toEntity(now = 1_000, createdAt = 1_000))
+        }
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("subscription_card_$id").fetchSemanticsNodes().isNotEmpty()
+        }
+        val row = composeRule.onNodeWithTag("subscription_card_$id").fetchSemanticsNode().boundsInRoot
+        val category = composeRule.onNodeWithTag("subscription_meta_$id", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val amount = composeRule.onNodeWithTag("subscription_amount_$id", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(amount.width > 0f)
+        assertTrue(amount.right <= row.right)
+        assertTrue(category.right <= amount.left)
+    }
+
+    @Test
+    fun exchangeRateUsesExplicitUsdToJpyStructure() {
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        val input = composeRule.onNodeWithTag("exchange_rate_input")
+        input.assertIsDisplayed()
+        val semantics = input.fetchSemanticsNode().config
+        val description = semantics[SemanticsProperties.ContentDescription].joinToString()
+        assertEquals("為替設定、円換算レート", description)
+        assertFalse(description.contains("160"))
+        assertEquals("160", semantics[SemanticsProperties.EditableText].text)
+        composeRule.onNodeWithContentDescription("為替設定、円換算レート").assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("為替設定、円換算レート").assertCountEquals(1)
+        composeRule.onAllNodesWithText("1 USD =").assertCountEquals(0)
+        composeRule.onAllNodesWithText("JPY").assertCountEquals(0)
+    }
+}

@@ -2,20 +2,28 @@ package com.simplesubscriptionmanager
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,23 +31,35 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
@@ -54,12 +74,24 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -98,6 +130,15 @@ import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 import java.math.BigInteger
 import java.util.Locale
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Home
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels {
@@ -119,7 +160,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { SubscriptionManagerApp(viewModel) }
+        enableEdgeToEdge()
+        setContent { SubscriptionManagerTheme { SubscriptionManagerApp(viewModel) } }
     }
 }
 
@@ -152,35 +194,75 @@ fun SubscriptionManagerApp(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var presetSelection by remember { mutableStateOf<PresetSelection?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     val syncErrorMessage = stringResource(R.string.preset_sync_error)
+    val savedMessage = stringResource(R.string.saved)
+    val deletedMessage = stringResource(R.string.deleted)
+    val editableCategories = remember(state.categories, state.subscriptions) {
+        (state.categories + state.subscriptions.mapNotNull { it.categoryName })
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+    }
     LaunchedEffect(state.presetSyncError) {
         if (state.presetSyncError) {
             snackbarHostState.showSnackbar(syncErrorMessage)
             viewModel.consumePresetSyncError()
         }
     }
+    fun navigateToListWithMessage(message: String) {
+        presetSelection = null
+        navController.navigate(Destinations.LIST) {
+            popUpTo(Destinations.LIST) { inclusive = false }
+            launchSingleTop = true
+        }
+        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+    }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val current = currentBackStackEntry?.destination?.route
-    val showBottomBar = current == Destinations.SUMMARY || current == Destinations.LIST
-    val tabs = listOf(Destinations.SUMMARY to R.string.tab_summary, Destinations.LIST to R.string.tab_list)
+    val showBottomBar = current == Destinations.SUMMARY || current == Destinations.LIST ||
+        current == Destinations.SETTINGS || current == Destinations.EDIT ||
+        current == Destinations.EDIT_WITH_ID || current == Destinations.PRESET_SEARCH
+    val tabs = listOf(
+        Destinations.LIST to R.string.tab_list,
+        Destinations.SUMMARY to R.string.tab_summary,
+        Destinations.SETTINGS to R.string.settings,
+    )
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar {
+                NavigationBar(modifier = Modifier.imePadding()) {
                     tabs.forEach { (route, labelRes) ->
+                        val iconContentDescription = if (route == Destinations.SETTINGS) {
+                            stringResource(R.string.settings)
+                        } else {
+                            null
+                        }
                         NavigationBarItem(
                             selected = current == route,
-                            modifier = Modifier.testTag("tab_$route"),
+                            modifier = Modifier.testTag("tab_$route").semantics {
+                                iconContentDescription?.let { contentDescription = it }
+                            },
                             onClick = {
+                                // Leaving an edit/preset route discards any in-memory preset selection.
+                                presetSelection = null
                                 navController.navigate(route) {
-                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    popUpTo(Destinations.LIST) { saveState = false }
                                     launchSingleTop = true
-                                    restoreState = true
                                 }
                             },
-                            icon = { Text(stringResource(if (route == Destinations.SUMMARY) R.string.summary_icon else R.string.list_icon)) },
+                            icon = {
+                                Icon(
+                                    imageVector = when (route) {
+                                        Destinations.LIST -> Icons.AutoMirrored.Filled.List
+                                        Destinations.SUMMARY -> Icons.Default.Home
+                                        else -> Icons.Default.Settings
+                                    },
+                                    contentDescription = null,
+                                )
+                            },
                             label = { Text(stringResource(labelRes)) },
                         )
                     }
@@ -190,14 +272,13 @@ fun SubscriptionManagerApp(
     ) { padding ->
         NavHost(
             navController = navController,
-            startDestination = Destinations.SUMMARY,
+            startDestination = Destinations.LIST,
             modifier = Modifier.padding(padding),
         ) {
             composable(Destinations.SUMMARY) {
                 SummaryScreen(
                     state = state,
                     onAdd = { navController.navigate(Destinations.EDIT) },
-                    onSettings = { navController.navigate(Destinations.SETTINGS) },
                 )
             }
             composable(Destinations.LIST) {
@@ -206,13 +287,15 @@ fun SubscriptionManagerApp(
                     onEdit = { id -> navController.navigate("${Destinations.EDIT}/$id") },
                     onAdd = { navController.navigate(Destinations.EDIT) },
                     onDelete = deleteSubscription,
+                    onDeleteSuccess = { coroutineScope.launch { snackbarHostState.showSnackbar(deletedMessage) } },
                 )
             }
             composable(Destinations.EDIT) {
                 EditScreen(
                     existing = null,
-                    categories = state.categories,
+                    categories = editableCategories,
                     onSave = saveSubscription,
+                    onSaveSuccess = { navigateToListWithMessage(savedMessage) },
                     presetSelection = presetSelection,
                     onPreset = { navController.navigate(Destinations.PRESET_SEARCH) },
                     onBack = { presetSelection = null; navController.popBackStack() },
@@ -224,12 +307,13 @@ fun SubscriptionManagerApp(
             ) { entry ->
                 val existing = state.subscriptions.firstOrNull { it.id == entry.arguments?.getString("id") }
                 when {
-                    !state.subscriptionsLoaded -> LoadingEditScreen()
+                    !state.subscriptionsLoaded -> LoadingEditScreen(onBack = { navController.popBackStack() })
                     existing == null -> EditNotFoundScreen(onBack = { navController.popBackStack() })
                     else -> EditScreen(
                         existing = existing,
-                        categories = state.categories,
+                        categories = editableCategories,
                         onSave = saveSubscription,
+                        onSaveSuccess = { navigateToListWithMessage(savedMessage) },
                         presetSelection = presetSelection,
                         onPreset = { navController.navigate(Destinations.PRESET_SEARCH) },
                         onBack = { presetSelection = null; navController.popBackStack() },
@@ -239,6 +323,7 @@ fun SubscriptionManagerApp(
             composable(Destinations.PRESET_SEARCH) {
                 PresetSearchScreen(
                     presets = state.presets,
+                    presetsLoaded = state.presetsLoaded,
                     onBack = { navController.popBackStack() },
                     onSelect = { selection ->
                         presetSelection = selection
@@ -251,7 +336,7 @@ fun SubscriptionManagerApp(
                     SettingsScreen(
                         initialRate = state.exchangeRate,
                         onSave = saveExchangeRate,
-                        onBack = { navController.popBackStack() },
+                        onSaveSuccess = { navigateToListWithMessage(savedMessage) },
                     )
                 } else {
                     SettingsLoadingScreen()
@@ -262,37 +347,87 @@ fun SubscriptionManagerApp(
 }
 
 @Composable
-private fun SummaryScreen(state: com.simplesubscriptionmanager.ui.MainUiState, onAdd: () -> Unit, onSettings: () -> Unit) {
+@OptIn(ExperimentalMaterial3Api::class)
+internal fun SummaryScreen(state: com.simplesubscriptionmanager.ui.MainUiState, onAdd: () -> Unit) {
     var annual by rememberSaveable { mutableStateOf(false) }
     val addDescription = stringResource(R.string.add_subscription)
-    val periodDescription = stringResource(R.string.toggle_period)
     val total = (if (annual) state.annualTotal else state.monthlyTotal).getOrNull()
     val totalText = if (total == null) "" else if (total.isCapped) {
         stringResource(R.string.capped_amount, total.amount.toString())
     } else {
         stringResource(R.string.yen_amount, formatYen(total.amount))
     }
+    val totalLabel = stringResource(if (annual) R.string.annual_total else R.string.monthly_total)
+    val totalAccessibility = stringResource(R.string.summary_total_accessibility, totalLabel, totalText)
     Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.summary_heading), modifier = Modifier.testTag("summary_heading")) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            )
+        },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAdd, modifier = Modifier.semantics { contentDescription = addDescription }) {
-                Text(stringResource(R.string.add_icon))
+            if (state.subscriptionsLoaded && state.subscriptions.isNotEmpty()) {
+                FloatingActionButton(onClick = onAdd, modifier = Modifier.testTag("summary_fab").semantics { contentDescription = addDescription }) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                }
             }
         },
     ) { innerPadding ->
-        Column(Modifier.fillMaxSize().padding(innerPadding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(R.string.summary_heading), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("summary_heading"))
-                TextButton(onClick = onSettings) { Text(stringResource(R.string.settings)) }
+        if (!state.subscriptionsLoaded) {
+            Column(
+                Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.testTag("summary_loading"))
+                Text(stringResource(R.string.summary_loading))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(if (annual) R.string.annual_total else R.string.monthly_total))
-                Switch(
-                    checked = annual,
-                    onCheckedChange = { annual = it },
-                    modifier = Modifier.testTag("period_switch").semantics { contentDescription = periodDescription },
-                )
+        } else {
+            Column(
+                Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    listOf(false to R.string.monthly, true to R.string.annual).forEachIndexed { index, (isAnnual, label) ->
+                        SegmentedButton(
+                            selected = annual == isAnnual,
+                            onClick = { annual = isAnnual },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
+                            modifier = if (isAnnual) Modifier.testTag("period_switch") else Modifier.testTag("period_monthly"),
+                        ) { Text(stringResource(label)) }
+                    }
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .testTag("summary_total_amount")
+                                .clearAndSetSemantics { contentDescription = totalAccessibility },
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(totalLabel, style = MaterialTheme.typography.titleMedium)
+                            Text(totalText, style = MaterialTheme.typography.displaySmall)
+                        }
+                        if (state.subscriptions.isEmpty()) {
+                            Text(stringResource(R.string.empty_subscriptions), style = MaterialTheme.typography.bodyMedium)
+                            OutlinedButton(
+                                onClick = onAdd,
+                                modifier = Modifier.testTag("empty_add_subscription").semantics { contentDescription = addDescription },
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null)
+                                Text(stringResource(R.string.first_add_subscription))
+                            }
+                        }
+                    }
+                }
             }
-            Text(totalText, style = MaterialTheme.typography.displaySmall)
         }
     }
 }
@@ -304,6 +439,7 @@ private fun ListScreen(
     onEdit: (String) -> Unit,
     onAdd: () -> Unit,
     onDelete: suspend (Subscription) -> Result<Unit>,
+    onDeleteSuccess: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var showInactive by rememberSaveable { mutableStateOf(false) }
@@ -313,10 +449,17 @@ private fun ListScreen(
     val coroutineScope = rememberCoroutineScope()
     val addDescription = stringResource(R.string.add_subscription)
     val inactiveDescription = stringResource(R.string.show_inactive)
+    val clearDescription = stringResource(R.string.clear_search)
     val subscriptions = filterSubscriptions(state.subscriptions, query, showInactive)
     val pendingDelete = pendingDeleteId?.let { id -> state.subscriptions.firstOrNull { it.id == id } }
     Scaffold(
-        floatingActionButton = { FloatingActionButton(onClick = onAdd, modifier = Modifier.semantics { contentDescription = addDescription }) { Text(stringResource(R.string.add_icon)) } },
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.list_heading), modifier = Modifier.testTag("list_heading")) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            )
+        },
+        floatingActionButton = { FloatingActionButton(onClick = onAdd, modifier = Modifier.testTag("list_fab").semantics { contentDescription = addDescription }) { Icon(Icons.Default.Add, contentDescription = null) } },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp),
@@ -324,27 +467,54 @@ private fun ListScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                Text(stringResource(R.string.list_heading), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("list_heading"))
-            }
-            item {
                 TextField(
                     value = query,
                     onValueChange = { query = it },
                     label = { Text(stringResource(R.string.search_service)) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }, modifier = Modifier.semantics { contentDescription = clearDescription }) {
+                                Icon(Icons.Default.Close, contentDescription = null)
+                            }
+                        }
+                    },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("search_service"),
                 )
             }
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(R.string.show_inactive))
-                    Switch(checked = showInactive, onCheckedChange = { showInactive = it }, modifier = Modifier.semantics { contentDescription = inactiveDescription })
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.Start) {
+                    FilterChip(
+                        selected = showInactive,
+                        onClick = { showInactive = !showInactive },
+                        label = { Text(stringResource(R.string.show_inactive)) },
+                        modifier = Modifier.semantics { contentDescription = inactiveDescription },
+                    )
                 }
             }
-            if (subscriptions.isEmpty()) {
-                item { Text(stringResource(R.string.empty_subscriptions), modifier = Modifier.padding(vertical = 24.dp)) }
+            if (!state.subscriptionsLoaded) {
+                item {
+                    LoadingState(message = stringResource(R.string.list_loading), tag = "list_loading")
+                }
+            } else if (state.subscriptions.isEmpty()) {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.list_empty_unregistered), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("list_empty_unregistered"))
+                        Text(stringResource(R.string.empty_subscriptions))
+                        Text(stringResource(R.string.first_add_subscription))
+                    }
+                }
+            } else if (subscriptions.isEmpty()) {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.list_empty_filter), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("list_empty_filter"))
+                        Text(stringResource(R.string.empty_filter_hint))
+                    }
+                }
             } else {
                 items(subscriptions, key = { it.id }) { subscription ->
-                    SubscriptionCard(
+                    SubscriptionRow(
                         subscription = subscription,
                         exchangeRate = state.exchangeRate,
                         onEdit = { onEdit(subscription.id) },
@@ -383,6 +553,7 @@ private fun ListScreen(
                         if (result.isSuccess) {
                             pendingDeleteId = null
                             deleteError = false
+                            onDeleteSuccess()
                         } else {
                             deleteError = true
                         }
@@ -395,7 +566,7 @@ private fun ListScreen(
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun SubscriptionCard(
+private fun SubscriptionRow(
     subscription: Subscription,
     exchangeRate: Long,
     onEdit: () -> Unit,
@@ -410,38 +581,89 @@ private fun SubscriptionCard(
         enableDismissFromStartToEnd = true,
         enableDismissFromEndToStart = false,
         backgroundContent = {
-            Text(stringResource(R.string.delete), modifier = Modifier.padding(16.dp))
+            Box(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+            ) {
+                if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
+                    Row(
+                        Modifier.fillMaxSize()
+                            .padding(horizontal = 20.dp)
+                            .testTag("subscription_dismiss_background_${subscription.id}"),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Start,
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
         },
     ) {
         val inactive = subscription.status == Status.INACTIVE
+        val largeText = LocalDensity.current.fontScale >= 1.5f
+        val amount = if (subscription.billingCycle == BillingCycle.MONTHLY) {
+            monthlyAmountYenExact(subscription, exchangeRate).getOrNull()
+        } else {
+            annualAmountYenExact(subscription, exchangeRate).getOrNull()
+        }
+        val priceText = if (subscription.billingCycle == BillingCycle.MONTHLY) {
+            stringResource(R.string.monthly_yen_amount, amount?.let(::formatYen).orEmpty())
+        } else {
+            stringResource(R.string.annual_yen_amount, amount?.let(::formatYen).orEmpty())
+        }
+        val metaText = subscription.categoryName ?: stringResource(R.string.category_none)
+        val inactiveLabel = stringResource(R.string.inactive)
+        val deleteActionLabel = stringResource(R.string.delete)
         Card(
-            modifier = Modifier.fillMaxWidth().testTag("subscription_card_${subscription.id}"),
-            colors = if (inactive) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant) else CardDefaults.cardColors(),
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (inactive) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surface,
+            ),
         ) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(subscription.serviceName, color = if (inactive) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                        Text(subscription.categoryName ?: stringResource(R.string.category_none))
-                        if (subscription.status == Status.INACTIVE) Text(stringResource(R.string.inactive))
+            Column(
+                Modifier.fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onEdit)
+                    .testTag("subscription_card_${subscription.id}")
+                    .semantics {
+                        contentDescription = "${subscription.serviceName}、$priceText、$metaText${if (inactive) "、$inactiveLabel" else ""}、編集可能"
+                        customActions = listOf(
+                            CustomAccessibilityAction(deleteActionLabel) {
+                                onRequestDelete()
+                                true
+                            },
+                        )
                     }
-                    Column(Modifier.weight(1f), horizontalAlignment = androidx.compose.ui.Alignment.End) {
-                val amount = if (subscription.billingCycle == BillingCycle.MONTHLY) {
-                    monthlyAmountYenExact(subscription, exchangeRate).getOrNull()
-                } else {
-                    annualAmountYenExact(subscription, exchangeRate).getOrNull()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+            Text(
+                subscription.serviceName,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = if (inactive) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("subscription_service_${subscription.id}"),
+            )
+            if (largeText) {
+                Text(priceText, modifier = Modifier.testTag("subscription_amount_${subscription.id}"))
+                Text(metaText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("subscription_meta_${subscription.id}"))
+                if (inactive) Text(stringResource(R.string.inactive), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.Top) {
+                    Text(
+                        metaText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp).testTag("subscription_meta_${subscription.id}"),
+                    )
+                    Text(priceText, modifier = Modifier.wrapContentWidth().testTag("subscription_amount_${subscription.id}"))
                 }
-                Text(stringResource(if (subscription.billingCycle == BillingCycle.MONTHLY) R.string.monthly_price else R.string.annual_price, amount?.let(::formatYen).orEmpty()))
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onEdit, modifier = Modifier.testTag("edit_action_${subscription.id}")) {
-                    Text(stringResource(R.string.edit))
-                }
-                TextButton(onClick = onRequestDelete, modifier = Modifier.testTag("delete_action_${subscription.id}")) {
-                    Text(stringResource(R.string.delete))
-                }
-                }
+                if (inactive) Text(inactiveLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             }
         }
     }
@@ -462,10 +684,10 @@ private fun DeleteConfirmationDialog(
     }
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text(stringResource(R.string.delete)) },
+        title = { Text(serviceName, modifier = Modifier.testTag("delete_title")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.delete_message, serviceName))
+                Text(stringResource(R.string.delete_message))
                 if (showError) {
                     Text(
                         stringResource(R.string.delete_error),
@@ -473,12 +695,19 @@ private fun DeleteConfirmationDialog(
                         modifier = Modifier.testTag("delete_error"),
                     )
                 }
+                if (isDeleting) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.height(20.dp).fillMaxWidth(0.08f), strokeWidth = 2.dp)
+                        Text(stringResource(R.string.deleting))
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = onConfirm,
                 enabled = !isDeleting,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.testTag("delete_confirm"),
             ) {
                 Text(stringResource(R.string.delete))
@@ -501,35 +730,70 @@ private fun DeleteConfirmationDialog(
 }
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
-private fun EditScreen(
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+internal fun EditScreen(
     existing: Subscription?,
     categories: List<String>,
     presetSelection: PresetSelection?,
     onSave: suspend (Subscription) -> Result<Unit>,
+    onSaveSuccess: () -> Unit,
     onPreset: () -> Unit,
     onBack: () -> Unit,
 ) {
     val presetSelectDescription = stringResource(R.string.preset_select)
-    val presetIcon = stringResource(R.string.preset_icon)
+    val backDescription = stringResource(R.string.back)
+    val serviceNameLabel = stringResource(R.string.service_name)
+    val amountLabel = stringResource(R.string.amount)
+    val categoryNameLabel = stringResource(R.string.category_name)
     val initialServiceName = presetSelection?.serviceName ?: existing?.serviceName.orEmpty()
     val initialAmount = presetSelection?.amount?.toString() ?: existing?.amount?.toString().orEmpty()
     val initialCategoryName = presetSelection?.categoryName ?: existing?.categoryName.orEmpty()
     val initialCycle = presetSelection?.billingCycle?.name ?: existing?.billingCycle?.name ?: BillingCycle.MONTHLY.name
     val initialCurrency = presetSelection?.currency?.name ?: existing?.currency?.name ?: Currency.JPY.name
-    var serviceName by rememberSaveable(existing?.id, presetSelection?.key) { mutableStateOf(initialServiceName) }
-    var amountText by rememberSaveable(existing?.id, presetSelection?.key) { mutableStateOf(initialAmount) }
-    var categoryName by rememberSaveable(existing?.id, presetSelection?.key) { mutableStateOf(initialCategoryName) }
-    var cycle by rememberSaveable(existing?.id, presetSelection?.key) { mutableStateOf(initialCycle) }
-    var currency by rememberSaveable(existing?.id, presetSelection?.key) { mutableStateOf(initialCurrency) }
+    val formKey = existing?.id ?: "new-registration"
+    val presetKey = presetSelection?.key ?: "no-preset"
+    var serviceName by rememberSaveable(formKey, presetKey) { mutableStateOf(initialServiceName) }
+    var amountText by rememberSaveable(formKey, presetKey) { mutableStateOf(initialAmount) }
+    var categoryName by rememberSaveable(formKey, presetKey) { mutableStateOf(initialCategoryName) }
+    var cycle by rememberSaveable(formKey, presetKey) { mutableStateOf(initialCycle) }
+    var currency by rememberSaveable(formKey, presetKey) { mutableStateOf(initialCurrency) }
     var status by rememberSaveable(existing?.id) { mutableStateOf(existing?.status?.name ?: Status.ACTIVE.name) }
     var serviceError by rememberSaveable(existing?.id) { mutableStateOf<String?>(null) }
     var amountError by rememberSaveable(existing?.id) { mutableStateOf<String?>(null) }
     var categoryError by rememberSaveable(existing?.id) { mutableStateOf<String?>(null) }
     var saveError by rememberSaveable(existing?.id) { mutableStateOf(false) }
     var saving by remember(existing?.id) { mutableStateOf(false) }
+    var focusField by remember { mutableStateOf<String?>(null) }
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
+    val serviceFocusRequester = remember { FocusRequester() }
+    val amountFocusRequester = remember { FocusRequester() }
+    val categoryFocusRequester = remember { FocusRequester() }
+    val initialForm = listOf(
+        existing?.serviceName.orEmpty(),
+        existing?.amount?.toString().orEmpty(),
+        existing?.categoryName.orEmpty(),
+        existing?.billingCycle?.name ?: BillingCycle.MONTHLY.name,
+        existing?.currency?.name ?: Currency.JPY.name,
+        existing?.status?.name ?: Status.ACTIVE.name,
+    )
+    val currentForm = listOf(serviceName, amountText, categoryName, cycle, currency, status)
+    val isDirty = currentForm != initialForm
+    val currentInputValid = validateName(serviceName).isSuccess &&
+        validateAmount(amountText).isSuccess &&
+        validateOptionalName(categoryName).isSuccess
+
+    LaunchedEffect(focusField) {
+        focusField?.let { field ->
+            withFrameNanos { }
+            when (field) {
+                "service" -> serviceFocusRequester.requestFocus()
+                "amount" -> amountFocusRequester.requestFocus()
+                "category" -> categoryFocusRequester.requestFocus()
+            }
+            focusField = null
+        }
+    }
 
     LaunchedEffect(presetSelection?.key) {
         presetSelection?.let { selection ->
@@ -549,7 +813,13 @@ private fun EditScreen(
         amountError = validatedAmount.exceptionOrNull()?.message
         categoryError = validatedCategory.exceptionOrNull()?.message
         saveError = false
-        if (validatedService.isFailure || validatedAmount.isFailure || validatedCategory.isFailure) return
+        focusField = when {
+            validatedService.isFailure -> "service"
+            validatedAmount.isFailure -> "amount"
+            validatedCategory.isFailure -> "category"
+            else -> null
+        }
+        if (!isDirty || validatedService.isFailure || validatedAmount.isFailure || validatedCategory.isFailure) return
         val subscription = Subscription(
             serviceName = validatedService.getOrThrow(),
             billingCycle = BillingCycle.valueOf(cycle),
@@ -571,7 +841,7 @@ private fun EditScreen(
             withContext(Dispatchers.Main.immediate) {
                 saving = false
                 if (result.isSuccess) {
-                    onBack()
+                    onSaveSuccess()
                 } else {
                     saveError = true
                 }
@@ -579,108 +849,157 @@ private fun EditScreen(
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(scrollState).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            stringResource(R.string.edit_heading),
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.testTag("edit_heading"),
-        )
-        TextField(
-            value = serviceName,
-            onValueChange = { serviceName = it },
-            label = { Text(stringResource(R.string.service_name)) },
-            leadingIcon = {
-                IconButton(
-                    onClick = onPreset,
-                    modifier = Modifier
-                        .testTag("preset_search_button")
-                        .semantics { contentDescription = presetSelectDescription },
-                ) {
-                    Text(presetIcon)
-                }
-            },
-            isError = serviceError != null,
-            modifier = Modifier.fillMaxWidth().testTag("service_name"),
-        )
-        serviceError?.let { ErrorMessage(it, "service_name_error") }
-
-        TextField(
-            value = amountText,
-            onValueChange = { amountText = it },
-            label = { Text(stringResource(R.string.amount)) },
-            isError = amountError != null,
-            modifier = Modifier.fillMaxWidth().testTag("amount"),
-        )
-        amountError?.let { ErrorMessage(it, "amount_error") }
-
-        Text(stringResource(R.string.billing_cycle), style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChoiceChip(cycle == BillingCycle.MONTHLY.name, { cycle = BillingCycle.MONTHLY.name }, stringResource(R.string.monthly), "cycle_monthly")
-            ChoiceChip(cycle == BillingCycle.ANNUAL.name, { cycle = BillingCycle.ANNUAL.name }, stringResource(R.string.annual), "cycle_annual")
-        }
-
-        Text(stringResource(R.string.currency), style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChoiceChip(currency == Currency.JPY.name, { currency = Currency.JPY.name }, stringResource(R.string.jpy), "currency_jpy")
-            ChoiceChip(currency == Currency.USD.name, { currency = Currency.USD.name }, stringResource(R.string.usd), "currency_usd")
-        }
-
-        TextField(
-            value = categoryName,
-            onValueChange = { categoryName = it },
-            label = { Text(stringResource(R.string.category_name)) },
-            isError = categoryError != null,
-            modifier = Modifier.fillMaxWidth().testTag("category_name"),
-        )
-        categoryError?.let { ErrorMessage(it, "category_name_error") }
-        if (categories.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack, enabled = !saving, modifier = Modifier.semantics { contentDescription = backDescription }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    }
+                },
+                title = {
+                    Text(
+                        stringResource(if (existing == null) R.string.new_registration else R.string.edit_registration),
+                        modifier = Modifier.testTag("edit_heading"),
+                    )
+                },
+            )
+        },
+    ) { innerPadding ->
+            Column(Modifier.fillMaxSize().padding(innerPadding)) {
+            if (saveError) {
+                ErrorMessage(
+                    stringResource(R.string.save_error),
+                    "save_error",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                )
+            }
+            Column(
+                Modifier.weight(1f).verticalScroll(scrollState).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(categories, key = { it }) { candidate ->
-                    FilterChip(
-                        selected = categoryName == candidate,
-                        onClick = { categoryName = candidate },
-                        label = { Text(candidate) },
-                        modifier = Modifier.testTag("category_candidate_$candidate"),
+                val inputColors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.background,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.background,
+                    disabledContainerColor = MaterialTheme.colorScheme.background,
+                    errorContainerColor = MaterialTheme.colorScheme.background,
+                )
+                Text(stringResource(R.string.service_name), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.Top) {
+                    TextField(
+                        value = serviceName,
+                        onValueChange = { serviceName = it; serviceError = validateName(it).exceptionOrNull()?.message; saveError = false },
+                        label = null,
+                        colors = inputColors,
+                        isError = serviceError != null,
+                        supportingText = { FieldSupportingText(serviceError, "service_name_error") },
+                        modifier = Modifier.weight(1f).focusRequester(serviceFocusRequester).testTag("service_name").semantics {
+                            contentDescription = serviceNameLabel
+                            serviceError?.let { message -> error(message); liveRegion = LiveRegionMode.Polite }
+                        },
+                    )
+                    IconButton(
+                        onClick = onPreset,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("preset_search_button").semantics { contentDescription = presetSelectDescription },
+                    ) { Icon(Icons.Default.Search, contentDescription = null) }
+                }
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.currency), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            SegmentedButton(currency == Currency.JPY.name, { currency = Currency.JPY.name }, SegmentedButtonDefaults.itemShape(0, 2), Modifier.testTag("currency_jpy")) { Text(stringResource(R.string.jpy)) }
+                            SegmentedButton(currency == Currency.USD.name, { currency = Currency.USD.name }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.testTag("currency_usd")) { Text(stringResource(R.string.usd)) }
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.billing_cycle), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            SegmentedButton(cycle == BillingCycle.MONTHLY.name, { cycle = BillingCycle.MONTHLY.name }, SegmentedButtonDefaults.itemShape(0, 2), Modifier.testTag("cycle_monthly")) { Text(stringResource(R.string.monthly)) }
+                            SegmentedButton(cycle == BillingCycle.ANNUAL.name, { cycle = BillingCycle.ANNUAL.name }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.testTag("cycle_annual")) { Text(stringResource(R.string.annual)) }
+                        }
+                    }
+                }
+
+                Text(stringResource(R.string.amount), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                Column(Modifier.fillMaxWidth().then(if (amountError != null) Modifier.testTag("amount_error") else Modifier)) {
+                    TextField(
+                        value = amountText,
+                        onValueChange = { amountText = it; amountError = validateAmount(it).exceptionOrNull()?.message; saveError = false },
+                        label = null,
+                        leadingIcon = { Text(if (currency == Currency.JPY.name) "￥" else "$", color = MaterialTheme.colorScheme.onSurface) },
+                        trailingIcon = { Text(if (cycle == BillingCycle.MONTHLY.name) "/月" else "/年", color = MaterialTheme.colorScheme.onSurface) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = inputColors,
+                        isError = amountError != null,
+                        supportingText = { FieldSupportingText(amountError, "amount_error_supporting") },
+                        modifier = Modifier.fillMaxWidth().focusRequester(amountFocusRequester).testTag("amount").semantics {
+                            contentDescription = amountLabel
+                            amountError?.let { message -> error(message); liveRegion = LiveRegionMode.Polite }
+                        },
                     )
                 }
-            }
-        }
 
-        if (existing != null) {
-            Text(stringResource(R.string.status), style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceChip(status == Status.ACTIVE.name, { status = Status.ACTIVE.name }, stringResource(R.string.active), "status_active")
-                ChoiceChip(status == Status.INACTIVE.name, { status = Status.INACTIVE.name }, stringResource(R.string.inactive), "status_inactive")
+                Text(stringResource(R.string.category_name), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                TextField(
+                    value = categoryName,
+                    onValueChange = { categoryName = it; categoryError = validateOptionalName(it).exceptionOrNull()?.message; saveError = false },
+                    label = null,
+                    colors = inputColors,
+                    isError = categoryError != null,
+                    supportingText = { FieldSupportingText(categoryError, "category_name_error") },
+                    modifier = Modifier.fillMaxWidth().focusRequester(categoryFocusRequester).testTag("category_name").semantics {
+                        contentDescription = categoryNameLabel
+                        categoryError?.let { message -> error(message); liveRegion = LiveRegionMode.Polite }
+                    },
+                )
+                if (categories.isNotEmpty()) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        categories.forEach { candidate ->
+                            FilterChip(categoryName == candidate, { categoryName = candidate }, label = { Text(candidate) }, modifier = Modifier.testTag("category_candidate_$candidate"))
+                        }
+                    }
+                }
+                if (existing != null) {
+                    Text(stringResource(R.string.status), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        SegmentedButton(status == Status.ACTIVE.name, { status = Status.ACTIVE.name }, SegmentedButtonDefaults.itemShape(0, 2), Modifier.testTag("status_active")) { Text(stringResource(R.string.active)) }
+                        SegmentedButton(status == Status.INACTIVE.name, { status = Status.INACTIVE.name }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.testTag("status_inactive")) { Text(stringResource(R.string.inactive)) }
+                    }
+                }
             }
-        }
-
-        Spacer(Modifier.height(4.dp))
-        if (saveError) ErrorMessage(stringResource(R.string.save_error), "save_error")
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TextButton(onClick = onBack, enabled = !saving, modifier = Modifier.testTag("cancel_edit")) { Text(stringResource(R.string.cancel)) }
             Button(
                 onClick = ::save,
-                enabled = !saving,
-                modifier = Modifier.testTag("save_subscription"),
-            ) { Text(stringResource(R.string.save)) }
+                enabled = !saving && isDirty && currentInputValid,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 48.dp).testTag("save_subscription"),
+            ) {
+                if (saving) CircularProgressIndicator(modifier = Modifier.height(20.dp), strokeWidth = 2.dp)
+                else Text(stringResource(R.string.save))
+            }
         }
     }
 }
 
 @Composable
-private fun LoadingEditScreen() {
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text(stringResource(R.string.edit_loading), modifier = Modifier.testTag("edit_loading"))
+@OptIn(ExperimentalMaterial3Api::class)
+private fun LoadingEditScreen(onBack: () -> Unit) {
+    val backDescription = stringResource(R.string.back)
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = backDescription }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    }
+                },
+                title = { Text(stringResource(R.string.edit_registration), modifier = Modifier.testTag("edit_heading")) },
+            )
+        },
+    ) { innerPadding ->
+        Column(Modifier.fillMaxSize().padding(innerPadding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            CircularProgressIndicator(modifier = Modifier.height(24.dp))
+            Text(stringResource(R.string.edit_loading), modifier = Modifier.testTag("edit_loading"))
+        }
     }
 }
 
@@ -695,78 +1014,154 @@ private fun EditNotFoundScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun ChoiceChip(selected: Boolean, onClick: () -> Unit, label: String, tag: String) {
-    FilterChip(selected = selected, onClick = onClick, label = { Text(label) }, modifier = Modifier.testTag(tag))
+private fun ErrorMessage(message: String, tag: String, modifier: Modifier = Modifier) {
+    Text(
+        message,
+        color = MaterialTheme.colorScheme.error,
+        modifier = modifier.testTag(tag).semantics {
+            error(message)
+            liveRegion = LiveRegionMode.Polite
+        },
+    )
 }
 
 @Composable
-private fun ErrorMessage(message: String, tag: String) {
-    Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag(tag))
+private fun FieldSupportingText(message: String?, tag: String) {
+    if (message != null) {
+        Text(
+            message,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag(tag).semantics {
+                error(message)
+                liveRegion = LiveRegionMode.Polite
+            },
+        )
+    }
 }
 
 @Composable
+private fun LoadingState(message: String, tag: String) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+    ) {
+        CircularProgressIndicator(modifier = Modifier.height(24.dp))
+        Text(message, modifier = Modifier.testTag(tag))
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 private fun PresetSearchScreen(
     presets: List<PresetEntity>,
+    presetsLoaded: Boolean,
     onBack: () -> Unit,
     onSelect: (PresetSelection) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    var categoriesExpanded by rememberSaveable { mutableStateOf(false) }
     var pendingPreset by remember { mutableStateOf<PresetEntity?>(null) }
     val filtered = filterPresets(presets, query, selectedCategory)
     val categories = presets.map { it.category }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+    val backDescription = stringResource(R.string.back)
+    val clearDescription = stringResource(R.string.clear_search)
+    val selectedCategoryDescription = selectedCategory ?: stringResource(R.string.preset_all_categories)
+    val categoryFilterDescription = stringResource(R.string.preset_category_filter) +
+        "、$selectedCategoryDescription" +
+        if (categoriesExpanded) "、展開済み" else "、折りたたみ済み"
+    val categoryFilterLabel = selectedCategory?.let { category ->
+        stringResource(R.string.preset_category_selected, category)
+    } ?: stringResource(R.string.preset_category_filter)
 
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.preset_search_heading), style = MaterialTheme.typography.headlineMedium)
-            TextButton(onClick = onBack, modifier = Modifier.testTag("preset_back")) { Text(stringResource(R.string.back)) }
-        }
-        TextField(
-            value = query,
-            onValueChange = { query = it },
-            label = { Text(stringResource(R.string.preset_search_hint)) },
-            modifier = Modifier.fillMaxWidth().testTag("preset_search_field"),
-        )
-        Text(stringResource(R.string.preset_category_filter), style = MaterialTheme.typography.labelLarge)
-        LazyRow(
-            modifier = Modifier.fillMaxWidth().testTag("preset_category_filter"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = backDescription }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    }
+                },
+                title = { Text(stringResource(R.string.preset_search_heading)) },
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                FilterChip(
-                    selected = selectedCategory == null,
-                    onClick = { selectedCategory = null },
-                    label = { Text(stringResource(R.string.preset_all_categories)) },
-                    modifier = Modifier.testTag("preset_category_all"),
-                )
-            }
-            items(categories, key = { it }) { category ->
-                FilterChip(
-                    selected = selectedCategory == category,
-                    onClick = { selectedCategory = category },
-                    label = { Text(category) },
-                    modifier = Modifier.testTag("preset_category_$category"),
-                )
-            }
-        }
-        if (filtered.isEmpty()) {
-            Text(stringResource(R.string.preset_empty), modifier = Modifier.testTag("preset_empty"))
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f).testTag("preset_results"),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(filtered, key = { "${it.service_id}:${it.plan_id}" }) { preset ->
-                    PresetCard(preset = preset, onClick = {
-                        if (availablePresetCycles(preset).size == 1) {
-                            onSelect(presetSelection(preset, availablePresetCycles(preset).single()))
-                        } else {
-                            pendingPreset = preset
+            TextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text(stringResource(R.string.preset_search_hint)) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }, modifier = Modifier.semantics { contentDescription = clearDescription }) {
+                            Icon(Icons.Default.Close, contentDescription = null)
                         }
-                    })
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("preset_search_field"),
+            )
+            FilterChip(
+                selected = categoriesExpanded,
+                onClick = { categoriesExpanded = !categoriesExpanded },
+                label = { Text(categoryFilterLabel) },
+                modifier = Modifier.testTag("preset_category_toggle").semantics {
+                    contentDescription = categoryFilterDescription
+                },
+            )
+            if (categoriesExpanded) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().testTag("preset_category_filter"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = selectedCategory == null,
+                        onClick = { selectedCategory = null },
+                        label = { Text(stringResource(R.string.preset_all_categories)) },
+                        modifier = Modifier.testTag("preset_category_all"),
+                    )
+                    categories.forEach { category ->
+                        FilterChip(
+                            selected = selectedCategory == category,
+                            onClick = { selectedCategory = category },
+                            label = { Text(category) },
+                            modifier = Modifier.testTag("preset_category_$category"),
+                        )
+                    }
+                }
+            }
+            if (!presetsLoaded) {
+                LoadingState(message = stringResource(R.string.preset_loading), tag = "preset_loading")
+            } else if (presets.isEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.preset_empty_unregistered), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("preset_empty_unregistered"))
+                    Text(stringResource(R.string.preset_search_prompt))
+                }
+            } else if (filtered.isEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.preset_empty), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("preset_empty"))
+                    Text(stringResource(R.string.empty_filter_hint))
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f).testTag("preset_results"),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    items(filtered, key = { "${it.service_id}:${it.plan_id}" }) { preset ->
+                        PresetRow(preset = preset, onClick = {
+                            if (availablePresetCycles(preset).size == 1) {
+                                onSelect(presetSelection(preset, availablePresetCycles(preset).single()))
+                            } else {
+                                pendingPreset = preset
+                            }
+                        })
+                    }
                 }
             }
         }
@@ -775,54 +1170,60 @@ private fun PresetSearchScreen(
     pendingPreset?.let { preset ->
         val monthly = preset.monthly_price
         val annual = preset.annual_price
+        var selectedCycle by remember(preset.service_id, preset.plan_id) { mutableStateOf<BillingCycle?>(null) }
         AlertDialog(
             onDismissRequest = { pendingPreset = null },
             title = { Text(stringResource(R.string.preset_choose_cycle)) },
-            text = { Text(preset.service_name + if (preset.plan_name.isEmpty()) "" else "（${preset.plan_name}）") },
-            confirmButton = {
-                if (monthly != null) {
-                    TextButton(
-                        onClick = {
-                            pendingPreset = null
-                            onSelect(presetSelection(preset, BillingCycle.MONTHLY))
-                        },
-                        modifier = Modifier.testTag("preset_choose_monthly"),
-                    ) { Text(stringResource(R.string.preset_choose_monthly, formatPresetAmount(monthly), preset.currency)) }
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(preset.service_name + if (preset.plan_name.isEmpty()) "" else "（${preset.plan_name}）", maxLines = 2)
+                    monthly?.let { value ->
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { selectedCycle = BillingCycle.MONTHLY }.testTag("preset_choose_monthly")) {
+                            RadioButton(selected = selectedCycle == BillingCycle.MONTHLY, onClick = { selectedCycle = BillingCycle.MONTHLY })
+                            Text(stringResource(R.string.preset_choose_monthly, formatPresetAmount(value), preset.currency))
+                        }
+                    }
+                    annual?.let { value ->
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { selectedCycle = BillingCycle.ANNUAL }.testTag("preset_choose_annual")) {
+                            RadioButton(selected = selectedCycle == BillingCycle.ANNUAL, onClick = { selectedCycle = BillingCycle.ANNUAL })
+                            Text(stringResource(R.string.preset_choose_annual, formatPresetAmount(value), preset.currency))
+                        }
+                    }
                 }
             },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        selectedCycle?.let { cycle ->
+                            pendingPreset = null
+                            onSelect(presetSelection(preset, cycle))
+                        }
+                    },
+                    enabled = selectedCycle != null,
+                    modifier = Modifier.testTag("preset_choose_confirm"),
+                ) { Text(stringResource(R.string.apply)) }
+            },
             dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (annual != null) {
-                        TextButton(
-                            onClick = {
-                                pendingPreset = null
-                                onSelect(presetSelection(preset, BillingCycle.ANNUAL))
-                            },
-                            modifier = Modifier.testTag("preset_choose_annual"),
-                        ) { Text(stringResource(R.string.preset_choose_annual, formatPresetAmount(annual), preset.currency)) }
-                    }
-                    TextButton(
-                        onClick = { pendingPreset = null },
-                        modifier = Modifier.testTag("preset_choose_cancel"),
-                    ) { Text(stringResource(R.string.cancel)) }
-                }
+                TextButton(onClick = { pendingPreset = null }, modifier = Modifier.testTag("preset_choose_cancel")) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
 }
 
 @Composable
-private fun PresetCard(preset: PresetEntity, onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth().testTag("preset_card_${preset.service_id}_${preset.plan_id}")) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(preset.service_name, style = MaterialTheme.typography.titleMedium)
-            if (preset.plan_name.isNotEmpty()) {
-                Text(stringResource(R.string.preset_plan, preset.plan_name))
-            }
-            Text(preset.category)
-            preset.monthly_price?.let { Text(stringResource(R.string.preset_monthly_price, formatPresetAmount(it), preset.currency)) }
-            preset.annual_price?.let { Text(stringResource(R.string.preset_annual_price, formatPresetAmount(it), preset.currency)) }
+private fun PresetRow(preset: PresetEntity, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("preset_card_${preset.service_id}_${preset.plan_id}").padding(vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(preset.service_name, style = MaterialTheme.typography.titleMedium)
+        if (preset.plan_name.isNotEmpty()) Text(stringResource(R.string.preset_plan, preset.plan_name), style = MaterialTheme.typography.bodyMedium)
+        Text(preset.category, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            preset.monthly_price?.let { Text(stringResource(R.string.preset_monthly_price, formatPresetAmount(it), preset.currency), style = MaterialTheme.typography.bodySmall) }
+            preset.annual_price?.let { Text(stringResource(R.string.preset_annual_price, formatPresetAmount(it), preset.currency), style = MaterialTheme.typography.bodySmall) }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 

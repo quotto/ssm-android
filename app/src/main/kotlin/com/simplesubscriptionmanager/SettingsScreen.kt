@@ -5,17 +5,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -23,22 +27,33 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.simplesubscriptionmanager.domain.validateExchangeRate
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.withFrameNanos
 
 @Composable
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 internal fun SettingsScreen(
     initialRate: Long,
     onSave: suspend (Long) -> Result<Unit>,
-    onBack: () -> Unit,
+    onSaveSuccess: () -> Unit,
 ) {
     var value by rememberSaveable { mutableStateOf(initialRate.toString()) }
     var rateError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -46,15 +61,28 @@ internal fun SettingsScreen(
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
-    val rateDescription = stringResource(R.string.exchange_rate)
+    val rateFocusRequester = remember { FocusRequester() }
+    val isDirty = value != initialRate.toString()
+    val currentInputValid = validateExchangeRate(value).isSuccess
+    var requestFocusAfterError by remember { mutableStateOf(false) }
+    val exchangeRateAccessibilityDescription = stringResource(R.string.exchange_rate_accessibility)
     val saveDescription = stringResource(R.string.save)
-    val backDescription = stringResource(R.string.back)
+    val saveErrorMessage = stringResource(R.string.settings_save_error)
+
+    LaunchedEffect(requestFocusAfterError) {
+        if (requestFocusAfterError) {
+            withFrameNanos { }
+            rateFocusRequester.requestFocus()
+            requestFocusAfterError = false
+        }
+    }
 
     fun save() {
         val validated = validateExchangeRate(value)
         rateError = validated.exceptionOrNull()?.message
         saveError = false
-        if (validated.isFailure) return
+        requestFocusAfterError = validated.isFailure
+        if (!isDirty || validated.isFailure) return
 
         saving = true
         scope.launch {
@@ -63,7 +91,7 @@ internal fun SettingsScreen(
             withContext(Dispatchers.Main.immediate) {
                 saving = false
                 if (result.isSuccess) {
-                    onBack()
+                    onSaveSuccess()
                 } else {
                     saveError = true
                 }
@@ -71,77 +99,116 @@ internal fun SettingsScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .imePadding()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            stringResource(R.string.settings),
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.testTag("settings_heading"),
-        )
-        TextField(
-            value = value,
-            onValueChange = { value = it; rateError = null; saveError = false },
-            label = { Text(stringResource(R.string.exchange_rate)) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            isError = rateError != null,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("exchange_rate_input")
-                .semantics { contentDescription = rateDescription },
-        )
-        rateError?.let {
-            Text(
-                it,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.testTag("exchange_rate_error"),
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.settings), modifier = Modifier.testTag("settings_heading")) },
+                actions = {
+                    IconButton(
+                        onClick = ::save,
+                        enabled = !saving && isDirty && currentInputValid,
+                        modifier = Modifier.testTag("save_exchange_rate").semantics { contentDescription = saveDescription },
+                    ) {
+                        if (saving) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.Check, contentDescription = null)
+                    }
+                },
             )
-        }
-        if (saveError) {
-            Text(
-                stringResource(R.string.settings_save_error),
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.testTag("settings_save_error"),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
         ) {
-            TextButton(
-                onClick = onBack,
-                enabled = !saving,
+            if (saveError) {
+                Text(
+                    saveErrorMessage,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_save_error")
+                        .semantics {
+                            error(saveErrorMessage)
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                )
+            }
+            Column(
                 modifier = Modifier
-                    .testTag("settings_back")
-                    .semantics { contentDescription = backDescription },
-            ) { Text(stringResource(R.string.back)) }
-            Button(
-                onClick = ::save,
-                enabled = !saving,
+                    .weight(1f)
+                    .verticalScroll(scrollState)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().then(
+                        if (rateError != null) Modifier.testTag("exchange_rate_error") else Modifier,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+            Text(
+                stringResource(R.string.exchange_rate),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.testTag("exchange_rate_label"),
+            )
+            TextField(
+                value = value,
+                onValueChange = { value = it; rateError = validateExchangeRate(it).exceptionOrNull()?.message; saveError = false },
+                label = null,
+                trailingIcon = { Text(stringResource(R.string.yen_suffix), color = MaterialTheme.colorScheme.onSurface) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.background,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.background,
+                    disabledContainerColor = MaterialTheme.colorScheme.background,
+                    errorContainerColor = MaterialTheme.colorScheme.background,
+                ),
+                isError = rateError != null,
+                supportingText = {
+                    rateError?.let { message ->
+                        Text(
+                            message,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics {
+                                error(message)
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        )
+                    }
+                },
                 modifier = Modifier
-                    .testTag("save_exchange_rate")
-                    .semantics { contentDescription = saveDescription },
-            ) { Text(stringResource(R.string.save)) }
+                    .focusRequester(rateFocusRequester)
+                    .testTag("exchange_rate_input")
+                    .semantics {
+                        contentDescription = exchangeRateAccessibilityDescription
+                        rateError?.let { message ->
+                            error(message)
+                            liveRegion = LiveRegionMode.Polite
+                        }
+                    },
+            )
+                }
+            }
         }
     }
 }
 
 @Composable
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 internal fun SettingsLoadingScreen() {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            stringResource(R.string.settings),
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.testTag("settings_heading"),
-        )
-        Text(stringResource(R.string.settings_loading), modifier = Modifier.testTag("settings_loading"))
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.settings), modifier = Modifier.testTag("settings_heading")) },
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+            Text(stringResource(R.string.settings_loading), modifier = Modifier.testTag("settings_loading"))
+        }
     }
 }

@@ -6,22 +6,31 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Density
+import android.view.WindowInsets
+import android.graphics.Rect
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import com.simplesubscriptionmanager.data.AppDatabase
@@ -40,6 +49,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 
 class MainActivityTest {
     @get:Rule
@@ -63,10 +73,15 @@ class MainActivityTest {
     }
 
     @Test
-    fun `summary is the initial destination and tabs navigate`() {
-        composeRule.onNodeWithTag("summary_heading").assertIsDisplayed()
-        composeRule.onNodeWithTag("tab_summary").assertIsSelected()
-        composeRule.onNodeWithTag("tab_list").assertIsNotSelected()
+    fun `list is the initial destination and top level tabs navigate`() {
+        composeRule.onNodeWithTag("list_heading").assertIsDisplayed()
+        composeRule.onNodeWithTag("list_heading").assertTextEquals("一覧")
+        composeRule.onNodeWithTag("tab_list").assertIsSelected()
+        composeRule.onNodeWithTag("tab_summary").assertIsNotSelected()
+        composeRule.onNodeWithTag("tab_settings").assertIsNotSelected()
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.onNodeWithTag("settings_heading").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_settings").assertIsSelected()
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithTag("list_heading").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_list").assertIsSelected()
@@ -75,7 +90,8 @@ class MainActivityTest {
 
     @Test
     fun `summary shows empty total and list has search and inactive toggle`() {
-        composeRule.onNodeWithText("0円").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_summary").performClick()
+        composeRule.onNodeWithContentDescription("月額合計、0円").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithText("サービス名を検索").assertIsDisplayed()
         composeRule.onNodeWithText("無効も表示").assertIsDisplayed()
@@ -84,11 +100,12 @@ class MainActivityTest {
 
     @Test
     fun `summary switches period and opens settings and add flow`() {
-        composeRule.onNodeWithText("月額合計").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("月額と年額を切り替える").performClick()
-        composeRule.onNodeWithText("年額合計").assertIsDisplayed()
-        composeRule.onNodeWithText("設定").performClick()
-        composeRule.onNodeWithText("1 USDあたりの円").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_summary").performClick()
+        composeRule.onNodeWithContentDescription("月額合計、0円").assertIsDisplayed()
+        composeRule.onNodeWithTag("period_switch").performClick()
+        composeRule.onNodeWithContentDescription("年額合計、0円").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.onNodeWithText("為替設定").assertIsDisplayed()
     }
 
     @Test
@@ -104,6 +121,38 @@ class MainActivityTest {
     }
 
     @Test
+    fun `settings tab uses a settings icon and delete affordance is hidden until swiping`() {
+        composeRule.onAllNodesWithContentDescription("設定").assertCountEquals(1)
+
+        val id = "550e8400-e29b-41d4-a716-446655440002"
+        insert(Subscription("スワイプ表示対象", BillingCycle.MONTHLY, 100, Currency.JPY, id = id))
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.onAllNodesWithTag("subscription_dismiss_background_$id").assertCountEquals(0)
+
+        composeRule.onNodeWithTag("subscription_card_$id").performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(80f, 0f))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("subscription_dismiss_background_$id").assertIsDisplayed()
+        composeRule.onNodeWithText("削除").assertIsDisplayed()
+        composeRule.onNodeWithTag("subscription_card_$id").performTouchInput { up() }
+    }
+
+    @Test
+    fun `talkback delete action opens the same confirmation dialog`() {
+        val id = "550e8400-e29b-41d4-a716-446655440003"
+        insert(Subscription("アクセシビリティ削除", BillingCycle.MONTHLY, 100, Currency.JPY, id = id))
+        composeRule.onNodeWithTag("tab_list").performClick()
+        val row = composeRule.onNodeWithTag("subscription_card_$id")
+        val deleteAction = row.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            .single { it.label == "削除" }
+        assertTrue(deleteAction.action())
+        composeRule.onNodeWithTag("delete_title").assertTextEquals("アクセシビリティ削除")
+        composeRule.onNodeWithTag("delete_cancel").performClick()
+    }
+
+    @Test
     fun `list search matches service name partially without case`() {
         insert(Subscription("Netflix", BillingCycle.MONTHLY, 100, Currency.JPY, id = "550e8400-e29b-41d4-a716-446655440003"))
         insert(Subscription("YouTube", BillingCycle.MONTHLY, 100, Currency.JPY, id = "550e8400-e29b-41d4-a716-446655440004"))
@@ -116,18 +165,19 @@ class MainActivityTest {
     @Test
     fun `period and list filters survive activity recreation`() {
         insert(Subscription("保存対象", BillingCycle.MONTHLY, 100, Currency.JPY, status = Status.INACTIVE, id = "550e8400-e29b-41d4-a716-446655440005"))
+        composeRule.onNodeWithTag("tab_summary").performClick()
         composeRule.onNodeWithTag("period_switch").performClick()
-        composeRule.onNodeWithText("年額合計").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("年額合計、0円").assertIsDisplayed()
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("年額合計").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("年額合計、0円").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithTag("search_service").performTextInput("保存")
         composeRule.onNodeWithContentDescription("無効も表示").performClick()
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("search_service").assertTextContains("保存")
-        composeRule.onNodeWithContentDescription("無効も表示").assertIsOn()
+        composeRule.onNodeWithContentDescription("無効も表示").assertIsSelected()
     }
 
     @Test
@@ -136,26 +186,30 @@ class MainActivityTest {
         insert(Subscription("最大額", BillingCycle.MONTHLY, 100_000_000, Currency.USD, id = "550e8400-e29b-41d4-a716-446655440006"))
         insert(Subscription("年額サービス", BillingCycle.ANNUAL, 1_000, Currency.JPY, id = "550e8400-e29b-41d4-a716-446655440007"))
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("1000000000000+").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_summary").performClick()
+        composeRule.onNodeWithContentDescription("月額合計、1000000000000+").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithText("922,337,203,685,477,580,700,000,000円/月").assertIsDisplayed()
         composeRule.onNodeWithText("1,000円/年").assertIsDisplayed()
     }
 
     @Test
-    fun `delete action opens cancellable confirmation and explicit confirmation removes card`() {
+    fun `right swipe opens cancellable confirmation and explicit confirmation removes row`() {
         val id = "550e8400-e29b-41d4-a716-446655440099"
         insert(Subscription("削除対象", BillingCycle.MONTHLY, 100, Currency.JPY, id = id))
         composeRule.onNodeWithTag("tab_list").performClick()
-        composeRule.onNodeWithTag("delete_action_$id").performClick()
-        composeRule.onNodeWithText("「削除対象」を削除します。削除後は復元できません。").assertIsDisplayed()
+        composeRule.onNodeWithTag("subscription_card_$id").performTouchInput { swipeRight() }
+        composeRule.onNodeWithTag("delete_title").assertTextEquals("削除対象")
+        composeRule.onNodeWithText("完全に削除され、復元できません。").assertIsDisplayed()
         composeRule.onNodeWithTag("delete_cancel").performClick()
         composeRule.onNodeWithText("削除対象").assertIsDisplayed()
-        composeRule.onNodeWithTag("delete_action_$id").performClick()
+        composeRule.onNodeWithTag("subscription_card_$id").performTouchInput { swipeRight() }
         composeRule.onNodeWithTag("delete_confirm").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("削除対象").fetchSemanticsNodes().isEmpty()
         }
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("削除しました").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("削除しました").assertIsDisplayed()
     }
 
     @Test
@@ -184,7 +238,7 @@ class MainActivityTest {
             )
         }
         composeRule.onNodeWithTag("tab_list").performClick()
-        composeRule.onNodeWithTag("delete_action_$id").performClick()
+        composeRule.onNodeWithTag("subscription_card_$id").performTouchInput { swipeRight() }
         composeRule.onNodeWithTag("delete_confirm").performClick()
         composeRule.waitUntil(5_000) { deleteStarted.isCompleted }
         composeRule.onNodeWithTag("delete_confirm").assertIsNotEnabled()
@@ -210,10 +264,10 @@ class MainActivityTest {
             )
         }
         composeRule.onNodeWithTag("tab_list").performClick()
-        composeRule.onNodeWithTag("delete_action_$id").performClick()
+        composeRule.onNodeWithTag("subscription_card_$id").performTouchInput { swipeRight() }
         composeRule.onNodeWithTag("delete_confirm").performClick()
         composeRule.onNodeWithTag("delete_error").assertIsDisplayed()
-        composeRule.onNodeWithText("削除失敗対象").assertIsDisplayed()
+        composeRule.onNodeWithTag("delete_title").assertIsDisplayed()
         composeRule.onAllNodesWithText("SQLite internal detail").assertCountEquals(0)
     }
 
@@ -240,7 +294,7 @@ class MainActivityTest {
             SubscriptionManagerApp(viewModel = testViewModel, deleteSubscription = delete)
         }
         composeRule.onNodeWithTag("tab_list").performClick()
-        composeRule.onNodeWithTag("delete_action_$id").performClick()
+        composeRule.onNodeWithTag("subscription_card_$id").performTouchInput { swipeRight() }
         composeRule.onNodeWithTag("delete_confirm").performClick()
         composeRule.waitUntil(5_000) { deleteStarted.isCompleted }
 
@@ -250,7 +304,7 @@ class MainActivityTest {
             SubscriptionManagerApp(viewModel = testViewModel, deleteSubscription = delete)
         }
         composeRule.onNodeWithTag("tab_list").performClick()
-        composeRule.onNodeWithTag("delete_action_$id").performClick()
+        composeRule.onNodeWithTag("subscription_card_$id").performTouchInput { swipeRight() }
         composeRule.onNodeWithTag("delete_confirm").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("再試行削除").fetchSemanticsNodes().isEmpty()
@@ -264,7 +318,8 @@ class MainActivityTest {
         insert(Subscription("スワイプ対象", BillingCycle.MONTHLY, 100, Currency.JPY, id = id))
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithTag("subscription_card_$id").performTouchInput { swipeRight() }
-        composeRule.onNodeWithText("「スワイプ対象」を削除します。削除後は復元できません。").assertIsDisplayed()
+        composeRule.onNodeWithTag("delete_title").assertIsDisplayed()
+        composeRule.onNodeWithText("完全に削除され、復元できません。").assertIsDisplayed()
         composeRule.onNodeWithTag("delete_cancel").assertIsFocused()
         composeRule.onNodeWithTag("delete_cancel").performClick()
         composeRule.onNodeWithText("スワイプ対象").assertIsDisplayed()
@@ -274,13 +329,15 @@ class MainActivityTest {
     fun `new registration validates fields and saves then returns to summary`() {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         composeRule.onNodeWithTag("edit_heading").assertIsDisplayed()
-        composeRule.onNodeWithTag("save_subscription").performClick()
-        composeRule.onNodeWithTag("service_name_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("service_name").performTextInput("入力")
+        composeRule.onNodeWithTag("amount").performTextInput("abc")
         composeRule.onNodeWithTag("amount_error").assertIsDisplayed()
         composeRule.onAllNodesWithText("有効").assertCountEquals(0)
         composeRule.onAllNodesWithText("無効").assertCountEquals(0)
 
+        composeRule.onNodeWithTag("service_name").performTextClearance()
         composeRule.onNodeWithTag("service_name").performTextInput("新しいサービス")
+        composeRule.onNodeWithTag("amount").performTextClearance()
         composeRule.onNodeWithTag("amount").performTextInput("100")
         composeRule.onNodeWithTag("cycle_monthly").assertIsSelected()
         composeRule.onNodeWithTag("cycle_annual").performClick()
@@ -289,37 +346,76 @@ class MainActivityTest {
         composeRule.onNodeWithTag("currency_usd").assertIsSelected()
         composeRule.onNodeWithTag("category_name").performTextInput("娯楽")
         composeRule.onNodeWithTag("save_subscription").performClick()
-        composeRule.onNodeWithTag("summary_heading").assertIsDisplayed()
+        composeRule.onNodeWithTag("list_heading").assertIsDisplayed()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("保存しました").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("保存しました").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_list").performClick()
-        composeRule.onNodeWithText("新しいサービス").assertIsDisplayed()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithContentDescription("新しいサービス、16,000円/年、娯楽、編集可能").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription("新しいサービス、16,000円/年、娯楽、編集可能").assertIsDisplayed()
         composeRule.onNodeWithText("16,000円/年").assertIsDisplayed()
+    }
+
+    @Test
+    fun `edit form hides supporting text until an input error exists`() {
+        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+        composeRule.onAllNodesWithText("必須、100文字以内").assertCountEquals(0)
+        composeRule.onAllNodesWithText("0円以上、1億円以下の整数").assertCountEquals(0)
+        composeRule.onAllNodesWithText("任意、100文字以内").assertCountEquals(0)
+        composeRule.onNodeWithTag("amount").performTextInput("abc")
+        composeRule.onNodeWithTag("amount_error").assertIsDisplayed()
+    }
+
+    @Test
+    fun `preset operation is positioned to the right of the service name field`() {
+        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+        val presetBounds = composeRule.onNodeWithTag("preset_search_button").fetchSemanticsNode().boundsInRoot
+        val serviceBounds = composeRule.onNodeWithTag("service_name").fetchSemanticsNode().boundsInRoot
+        assertTrue(presetBounds.left >= serviceBounds.right)
+        composeRule.onNodeWithTag("currency_usd").performClick()
+        composeRule.onNodeWithTag("currency_usd").assertIsSelected()
+        composeRule.onNodeWithContentDescription("戻る").performClick()
+    }
+
+    @Test
+    fun `currency choices are single selectable segmented semantics`() {
+        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+        composeRule.onNodeWithTag("currency_jpy").assertIsSelected()
+        composeRule.onNodeWithTag("currency_usd").assertIsNotSelected()
+        composeRule.onNodeWithTag("currency_usd").performClick()
+        composeRule.onNodeWithTag("currency_usd").assertIsSelected()
     }
 
     @Test
     fun `preset button opens placeholder and category candidates can be selected`() {
         insert(Subscription("既存", BillingCycle.MONTHLY, 100, Currency.JPY, categoryName = "仕事", id = "550e8400-e29b-41d4-a716-446655440010"))
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.onNodeWithText("既存").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_summary").performClick()
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
-        composeRule.onNodeWithText("仕事").assertIsDisplayed()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_candidate_仕事").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("category_candidate_仕事").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("category_candidate_仕事").performClick()
         composeRule.onNodeWithTag("preset_search_button").performClick()
         composeRule.onNodeWithText("プリセット検索").assertIsDisplayed()
-        composeRule.onNodeWithText("戻る").performClick()
+        composeRule.onNodeWithContentDescription("戻る").performClick()
         composeRule.onNodeWithTag("edit_heading").assertIsDisplayed()
     }
 
     @Test
-    fun `bottom navigation is only shown on top level destinations`() {
+    fun `bottom navigation is shown only on top level destinations`() {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
-        composeRule.onAllNodesWithText("一覧").assertCountEquals(0)
+        composeRule.onNodeWithTag("tab_list").assertIsDisplayed()
         composeRule.onNodeWithTag("preset_search_button").performClick()
-        composeRule.onAllNodesWithText("一覧").assertCountEquals(0)
-        composeRule.onNodeWithText("戻る").performClick()
-        composeRule.onNodeWithTag("cancel_edit").performClick()
-        composeRule.onNodeWithText("設定").performClick()
-        composeRule.onAllNodesWithText("一覧").assertCountEquals(0)
-        composeRule.onNodeWithText("戻る").performClick()
+        composeRule.onNodeWithTag("tab_list").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("戻る").performClick()
+        composeRule.onNodeWithContentDescription("戻る").performClick()
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.onNodeWithText("一覧").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_summary").performClick()
         composeRule.onNodeWithTag("tab_list").performClick()
-        composeRule.onAllNodesWithText("設定").assertCountEquals(0)
+        composeRule.onNodeWithText("設定").assertIsDisplayed()
     }
 
     @Test
@@ -327,7 +423,7 @@ class MainActivityTest {
         val id = "550e8400-e29b-41d4-a716-446655440096"
         insert(Subscription("対象なし", BillingCycle.MONTHLY, 200, Currency.JPY, id = id))
         composeRule.onNodeWithTag("tab_list").performClick()
-        composeRule.onNodeWithTag("edit_action_$id").performClick()
+        composeRule.onNodeWithTag("subscription_card_$id").performClick()
         runBlocking {
             database.subscriptionDao().delete(
                 Subscription("対象なし", BillingCycle.MONTHLY, 200, Currency.JPY, id = id).toEntity(),
@@ -337,7 +433,7 @@ class MainActivityTest {
             composeRule.onAllNodesWithText("対象の登録が見つかりません").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("対象の登録が見つかりません").assertIsDisplayed()
-        composeRule.onAllNodesWithText("保存").assertCountEquals(0)
+        composeRule.onAllNodesWithContentDescription("保存").assertCountEquals(0)
     }
 
     @Test
@@ -376,9 +472,13 @@ class MainActivityTest {
             )
         }
         composeRule.onNodeWithTag("tab_list").performClick()
-        composeRule.onNodeWithTag("edit_action_$id").performClick()
+        composeRule.onNodeWithTag("subscription_card_$id").performClick()
+        composeRule.onNodeWithTag("amount").performTextInput("1")
         composeRule.onNodeWithTag("save_subscription").performClick()
         composeRule.onNodeWithText("保存に失敗しました。もう一度お試しください。").assertIsDisplayed()
+        val errorSemantics = composeRule.onNodeWithTag("save_error").fetchSemanticsNode().config
+        assertEquals(LiveRegionMode.Polite, errorSemantics[SemanticsProperties.LiveRegion])
+        assertTrue(errorSemantics.contains(SemanticsProperties.Error))
         composeRule.onAllNodesWithText("SQLite internal detail").assertCountEquals(0)
         composeRule.onNodeWithText("変更保存失敗").assertIsDisplayed()
     }
@@ -418,7 +518,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("amount").performTextInput("100")
         composeRule.onNodeWithTag("save_subscription").performClick()
         composeRule.waitUntil(5_000) { saveCalls.get() == 2 }
-        composeRule.onNodeWithTag("summary_heading").assertIsDisplayed()
+        composeRule.onNodeWithTag("list_heading").assertIsDisplayed()
     }
 
     @Test
@@ -427,13 +527,13 @@ class MainActivityTest {
         insert(Subscription("編集対象", BillingCycle.MONTHLY, 200, Currency.JPY, status = Status.INACTIVE, id = id))
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithContentDescription("無効も表示").performClick()
-        composeRule.onNodeWithTag("edit_action_$id").performClick()
+        composeRule.onNodeWithTag("subscription_card_$id").performClick()
         composeRule.onNodeWithTag("edit_heading").assertIsDisplayed()
         composeRule.onNodeWithTag("service_name").assertTextContains("編集対象")
         composeRule.onNodeWithTag("amount").assertTextContains("200")
         composeRule.onNodeWithTag("status_inactive").assertIsSelected()
         composeRule.onNodeWithTag("service_name").performTextInput("変更")
-        composeRule.onNodeWithTag("cancel_edit").performClick()
+        composeRule.onNodeWithContentDescription("戻る").performClick()
         composeRule.onNodeWithText("編集対象").assertIsDisplayed()
         composeRule.onAllNodesWithText("編集対象変更").assertCountEquals(0)
     }
@@ -443,9 +543,15 @@ class MainActivityTest {
         val id = "550e8400-e29b-41d4-a716-446655440011"
         insert(Subscription("状態変更対象", BillingCycle.MONTHLY, 200, Currency.JPY, id = id))
         composeRule.onNodeWithTag("tab_list").performClick()
-        composeRule.onNodeWithTag("edit_action_$id").performClick()
+        composeRule.onNodeWithTag("subscription_card_$id").performClick()
         composeRule.onNodeWithTag("status_inactive").performClick()
         composeRule.onNodeWithTag("save_subscription").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("保存しました").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("保存しました").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithContentDescription("無効も表示").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onAllNodesWithText("状態変更対象").assertCountEquals(0)
         composeRule.onNodeWithContentDescription("無効も表示").performClick()
         composeRule.onNodeWithText("状態変更対象").assertIsDisplayed()
@@ -460,6 +566,8 @@ class MainActivityTest {
         composeRule.onNodeWithTag("category_name").performTextInput("保持カテゴリ")
         composeRule.onNodeWithTag("cycle_annual").performClick()
         composeRule.onNodeWithTag("currency_usd").performClick()
+        composeRule.onNodeWithTag("cycle_annual").assertIsSelected()
+        composeRule.onNodeWithTag("currency_usd").assertIsSelected()
 
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
@@ -487,6 +595,91 @@ class MainActivityTest {
         composeRule.onNodeWithTag("edit_heading").assertIsDisplayed()
         composeRule.onNodeWithTag("service_name").assertIsDisplayed()
         composeRule.onNodeWithTag("amount").assertIsDisplayed()
-        composeRule.onNodeWithTag("save_subscription").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("save_subscription").assertIsDisplayed()
+        composeRule.onNodeWithText("保存").assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("保存").assertCountEquals(0)
+    }
+
+    @Test
+    fun `edit fields expose one external label with editable semantics and save is at least 48dp`() {
+        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+        composeRule.onAllNodesWithText("サービス名").assertCountEquals(1)
+        composeRule.onAllNodesWithText("費用").assertCountEquals(1)
+        composeRule.onAllNodesWithText("カテゴリ名（任意）").assertCountEquals(1)
+        listOf("service_name" to "サービス名", "amount" to "費用", "category_name" to "カテゴリ名（任意）").forEach { (tag, label) ->
+            val config = composeRule.onNodeWithTag(tag).fetchSemanticsNode().config
+            assertEquals(label, config[SemanticsProperties.ContentDescription].joinToString())
+            assertTrue(config.contains(SemanticsProperties.EditableText))
+        }
+        val saveHeight = composeRule.onNodeWithTag("save_subscription").fetchSemanticsNode().boundsInRoot.height
+        val density = composeRule.activity.resources.displayMetrics.density
+        assertTrue(saveHeight >= 48f * density)
+    }
+
+    @Test
+    fun `bottom navigation remains reachable while editing after IME input`() {
+        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+        composeRule.onNodeWithTag("service_name").performClick().assertIsFocused()
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.window.insetsController?.show(WindowInsets.Type.ime())
+        }
+        composeRule.waitUntil(10_000) {
+            composeRule.activity.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+        }
+        composeRule.onNodeWithTag("service_name").performTextInput("IME操作")
+        composeRule.onNodeWithTag("amount").performTextInput("100")
+        fun visibleImeBottom(): Int {
+            val rootInsets = composeRule.activity.window.decorView.rootWindowInsets
+            val imeInset = rootInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
+            if (imeInset > 0) return composeRule.activity.window.decorView.height - imeInset
+            val visibleFrame = Rect()
+            composeRule.activity.window.decorView.getWindowVisibleDisplayFrame(visibleFrame)
+            return visibleFrame.bottom
+        }
+        composeRule.waitUntil(10_000) {
+            val rootInsets = composeRule.activity.window.decorView.rootWindowInsets
+            val imeVisible = rootInsets?.isVisible(WindowInsets.Type.ime()) == true
+            if (!imeVisible) return@waitUntil false
+            val unobscuredBottom = visibleImeBottom()
+            val saveBounds = composeRule.onNodeWithTag("save_subscription").fetchSemanticsNode().boundsInRoot
+            val tabBounds = composeRule.onNodeWithTag("tab_list").fetchSemanticsNode().boundsInRoot
+            saveBounds.bottom <= unobscuredBottom && tabBounds.bottom <= unobscuredBottom
+        }
+        val rootInsets = composeRule.activity.window.decorView.rootWindowInsets
+        val imeVisible = rootInsets?.isVisible(WindowInsets.Type.ime()) == true
+        val saveBounds = composeRule.onNodeWithTag("save_subscription").fetchSemanticsNode().boundsInRoot
+        val tabBounds = composeRule.onNodeWithTag("tab_list").fetchSemanticsNode().boundsInRoot
+        assertTrue("IME must be visible", imeVisible)
+        assertTrue("save must remain above the visible IME area", saveBounds.bottom <= visibleImeBottom())
+        assertTrue("NavigationBar must remain above the visible IME area", tabBounds.bottom <= visibleImeBottom())
+        composeRule.onNodeWithTag("save_subscription").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_list").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+        composeRule.onNodeWithTag("service_name").assertTextEquals("")
+    }
+
+    @Test
+    fun `currency selector remains to the left of amount at large font scale`() {
+        val repository = SubscriptionRepository(database.subscriptionDao())
+        val preferences = PreferencesRepository(ApplicationProvider.getApplicationContext<Context>())
+        val testViewModel = com.simplesubscriptionmanager.ui.MainViewModel(repository, preferences)
+        composeRule.activity.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                SubscriptionManagerApp(viewModel = testViewModel)
+            }
+        }
+        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+        composeRule.onNodeWithTag("currency_jpy").assertIsSelected()
+        val currencyBounds = composeRule.onNodeWithTag("currency_jpy").fetchSemanticsNode().boundsInRoot
+        val cycleBounds = composeRule.onNodeWithTag("cycle_monthly").fetchSemanticsNode().boundsInRoot
+        val amountBounds = composeRule.onNodeWithTag("amount").fetchSemanticsNode().boundsInRoot
+        assertTrue("currency must precede amount", currencyBounds.top < amountBounds.top)
+        assertTrue("cycle must precede amount", cycleBounds.top < amountBounds.top)
+        val controlsAreStacked = currencyBounds.bottom <= amountBounds.top && cycleBounds.bottom <= amountBounds.top
+        if (!controlsAreStacked) {
+            assertTrue("currency must be left of amount when sharing a row", currencyBounds.right <= amountBounds.left)
+            assertTrue("cycle must be left of amount when sharing a row", cycleBounds.right <= amountBounds.left)
+        }
     }
 }

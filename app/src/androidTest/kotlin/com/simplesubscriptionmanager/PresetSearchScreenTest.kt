@@ -3,10 +3,13 @@ package com.simplesubscriptionmanager
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -16,12 +19,16 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import com.simplesubscriptionmanager.data.AppDatabase
 import com.simplesubscriptionmanager.data.PreferencesRepository
 import com.simplesubscriptionmanager.data.PresetRepository
 import com.simplesubscriptionmanager.data.SubscriptionRepository
+import com.simplesubscriptionmanager.domain.BillingCycle
+import com.simplesubscriptionmanager.domain.Currency
 import com.simplesubscriptionmanager.ui.MainViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -41,12 +48,37 @@ class PresetSearchScreenTest {
     @Before
     fun clearPresets() {
         runBlocking { database.openHelper.writableDatabase.execSQL("DELETE FROM presets") }
+        runBlocking { database.openHelper.writableDatabase.execSQL("DELETE FROM subscriptions") }
         val repository = SubscriptionRepository(database.subscriptionDao())
         val preferences = PreferencesRepository(ApplicationProvider.getApplicationContext<Context>())
         val presetRepository = PresetRepository(database)
         val viewModel = MainViewModel(repository, preferences, presetReader = presetRepository)
         composeRule.setContent {
-            if (testName.methodName == "preset search remains operable at double font scale") {
+            if (testName.methodName == "saving a preset selection clears it before the next new registration") {
+                val selection = remember {
+                    mutableStateOf<PresetSelection?>(
+                        PresetSelection(
+                            key = "video:free",
+                            serviceName = "StreamBox（Free）",
+                            amount = 0,
+                            billingCycle = BillingCycle.MONTHLY,
+                            currency = Currency.JPY,
+                            categoryName = "動画",
+                        ),
+                    )
+                }
+                SubscriptionManagerTheme {
+                    EditScreen(
+                        existing = null,
+                        categories = emptyList(),
+                        presetSelection = selection.value,
+                        onSave = { Result.success(Unit) },
+                        onSaveSuccess = { selection.value = null },
+                        onPreset = {},
+                        onBack = {},
+                    )
+                }
+            } else if (testName.methodName == "preset search remains operable at double font scale") {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
                     SubscriptionManagerApp(viewModel = viewModel)
@@ -61,6 +93,7 @@ class PresetSearchScreenTest {
     @After
     fun restorePresets() = runBlocking {
         database.openHelper.writableDatabase.execSQL("DELETE FROM presets")
+        database.openHelper.writableDatabase.execSQL("DELETE FROM subscriptions")
     }
 
     @Test
@@ -73,9 +106,27 @@ class PresetSearchScreenTest {
         composeRule.onNodeWithText("StreamBox").assertIsDisplayed()
         composeRule.onAllNodesWithText("SoundTown").assertCountEquals(0)
         composeRule.onNodeWithTag("preset_search_field").performTextReplacement("")
+        composeRule.onNodeWithTag("preset_category_toggle").performClick()
         composeRule.onNodeWithTag("preset_category_音楽").performClick()
         composeRule.onNodeWithText("SoundTown").assertIsDisplayed()
         composeRule.onAllNodesWithText("StreamBox").assertCountEquals(0)
+    }
+
+    @Test
+    fun `category chips are collapsed until the filter toggle is opened`() {
+        insert("video", "standard", "StreamBox", "Standard", "動画", 1200, 12000)
+        openPresetSearch()
+        composeRule.onNodeWithTag("preset_category_toggle").assertIsNotSelected()
+        composeRule.onAllNodesWithTag("preset_category_filter").assertCountEquals(0)
+        composeRule.onNodeWithTag("preset_category_toggle").performClick()
+        composeRule.onNodeWithTag("preset_category_toggle").assertIsSelected()
+        composeRule.onNodeWithTag("preset_category_filter").assertIsDisplayed()
+        composeRule.onNodeWithTag("preset_category_動画").performClick()
+        composeRule.onNodeWithTag("preset_category_toggle").performClick()
+        composeRule.onNodeWithContentDescription("カテゴリで絞り込み、動画、折りたたみ済み").assertIsDisplayed()
+        composeRule.onNodeWithText("カテゴリ: 動画").assertIsDisplayed()
+        composeRule.onNodeWithTag("preset_category_toggle").performClick()
+        composeRule.onNodeWithTag("preset_category_動画").assertIsSelected()
     }
 
     @Test
@@ -90,12 +141,27 @@ class PresetSearchScreenTest {
     }
 
     @Test
+    fun `saving a preset selection clears it before the next new registration`() {
+        composeRule.onNodeWithTag("service_name").assertTextContains("StreamBox（Free）")
+        composeRule.onNodeWithTag("save_subscription").performClick()
+        composeRule.waitUntil(5_000) {
+            val service = composeRule.onNodeWithTag("service_name").fetchSemanticsNode()
+            service.config[SemanticsProperties.EditableText].text.isEmpty()
+        }
+        val serviceField = composeRule.onNodeWithTag("service_name").fetchSemanticsNode()
+        val amountField = composeRule.onNodeWithTag("amount").fetchSemanticsNode()
+        assertEquals("", serviceField.config[SemanticsProperties.EditableText].text)
+        assertEquals("", amountField.config[SemanticsProperties.EditableText].text)
+    }
+
+    @Test
     fun `both available prices require cycle choice before applying`() {
         insert("video", "standard", "StreamBox", "Standard", "動画", 1200, 12000)
         openPresetSearch()
         composeRule.onNodeWithTag("preset_card_video_standard").performClick()
         composeRule.onNodeWithText("支払周期を選択").assertIsDisplayed()
         composeRule.onNodeWithTag("preset_choose_annual").performClick()
+        composeRule.onNodeWithTag("preset_choose_confirm").performClick()
         composeRule.onNodeWithTag("amount").assertTextContains("12000")
         composeRule.onNodeWithTag("cycle_annual").assertIsSelected()
     }
@@ -111,10 +177,10 @@ class PresetSearchScreenTest {
         composeRule.waitForIdle()
 
         composeRule.onAllNodesWithText("支払周期を選択").assertCountEquals(0)
-        composeRule.onNodeWithTag("preset_back").performClick()
+        composeRule.onNodeWithContentDescription("戻る").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("service_name").assertTextContains("サービス名")
-        composeRule.onNodeWithTag("amount").assertTextContains("費用")
+        composeRule.onNodeWithText("サービス名").assertIsDisplayed()
+        composeRule.onNodeWithText("費用").assertIsDisplayed()
         composeRule.onNodeWithTag("cycle_monthly").assertIsSelected()
     }
 
@@ -132,6 +198,7 @@ class PresetSearchScreenTest {
         insert("music", "family", "SoundTown", "Family", "音楽", null, 24000)
         openPresetSearch()
 
+        composeRule.onNodeWithTag("preset_category_toggle").performClick()
         composeRule.onNodeWithTag("preset_category_音楽").performClick()
         composeRule.onNodeWithTag("preset_search_field").performTextInput("box")
 
@@ -165,7 +232,21 @@ class PresetSearchScreenTest {
         composeRule.onNodeWithText("StreamBox").assertIsDisplayed()
         composeRule.onNodeWithTag("preset_card_video_standard").performClick()
         composeRule.onNodeWithTag("preset_choose_monthly").performClick()
+        composeRule.onNodeWithTag("preset_choose_confirm").performClick()
         composeRule.onNodeWithTag("amount").assertTextContains("1200")
+    }
+
+    @Test
+    fun `leaving the editor with bottom navigation discards an unapplied preset`() {
+        insert("video", "free", "StreamBox", "Free", "動画", 0, null)
+        openPresetSearch()
+        composeRule.onNodeWithTag("preset_card_video_free").performClick()
+        composeRule.onNodeWithTag("service_name").assertTextContains("StreamBox（Free）")
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+        assertEquals("", composeRule.onNodeWithTag("service_name").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        assertEquals("", composeRule.onNodeWithTag("amount").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }
 
     private fun openPresetSearch() {

@@ -26,6 +26,7 @@ data class MainUiState(
     val categories: List<String> = emptyList(),
     val presets: List<PresetEntity> = emptyList(),
     val subscriptionsLoaded: Boolean = false,
+    val presetsLoaded: Boolean = false,
     val exchangeRate: Long = PreferencesRepository.DEFAULT_EXCHANGE_RATE,
     val exchangeRateLoaded: Boolean = false,
     val presetSyncError: Boolean = false,
@@ -63,7 +64,7 @@ class MainViewModel(
     val uiState: StateFlow<MainUiState> = combine(
         baseState,
         presetReader?.presets ?: flowOf(emptyList()),
-    ) { state, presets -> state.copy(presets = presets) }
+    ) { state, presets -> state.copy(presets = presets, presetsLoaded = true) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())
 
     init {

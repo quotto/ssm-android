@@ -3,8 +3,11 @@ package com.simplesubscriptionmanager
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertTextContains
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -31,6 +35,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -59,7 +65,7 @@ class SettingsScreenTest {
     }
 
     private fun openSettings() {
-        composeRule.onNodeWithText("設定").performClick()
+        composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.onNodeWithTag("settings_heading").assertIsDisplayed()
     }
 
@@ -87,7 +93,7 @@ class SettingsScreenTest {
         input.performTextInput(Long.MAX_VALUE.toString())
         composeRule.onNodeWithTag("save_exchange_rate").performClick()
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("サマリー").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("一覧").fetchSemanticsNodes().isNotEmpty()
         }
         assertExchangeRate(Long.MAX_VALUE.toString())
 
@@ -117,8 +123,10 @@ class SettingsScreenTest {
         input.performTextInput("200")
         composeRule.onNodeWithTag("save_exchange_rate").performClick()
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("400円").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onNodeWithTag("tab_summary").performClick()
+        composeRule.onNodeWithContentDescription("月額合計、400円").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithText("400円/月").assertIsDisplayed()
         composeRule.onNodeWithText("設定再計算").assertIsDisplayed()
@@ -131,9 +139,11 @@ class SettingsScreenTest {
         val input = composeRule.onNodeWithTag("exchange_rate_input")
         input.performTextClearance()
         input.performTextInput("200")
-        composeRule.onNodeWithTag("settings_back").performClick()
+        composeRule.onNodeWithTag("tab_summary").performClick()
+        composeRule.activityRule.scenario.recreate()
+        composeRule.waitForIdle()
         openSettings()
-        input.assertTextContains("320")
+        assertEquals(320L, runBlocking { preferences.exchangeRate.first() })
     }
 
     @Test
@@ -152,6 +162,9 @@ class SettingsScreenTest {
         input.performTextInput("200")
         composeRule.onNodeWithTag("save_exchange_rate").performClick()
         composeRule.onNodeWithTag("settings_save_error").assertIsDisplayed()
+        val errorSemantics = composeRule.onNodeWithTag("settings_save_error").fetchSemanticsNode().config
+        assertEquals(LiveRegionMode.Polite, errorSemantics[SemanticsProperties.LiveRegion])
+        assertTrue(errorSemantics.contains(SemanticsProperties.Error))
         composeRule.onNodeWithText("換算レートを保存できませんでした。もう一度お試しください。").assertIsDisplayed()
         input.assertTextContains("200")
         composeRule.onAllNodesWithText("secret backend detail").assertCountEquals(0)
@@ -168,8 +181,20 @@ class SettingsScreenTest {
             }
         }
         openSettings()
-        composeRule.onNodeWithTag("save_exchange_rate").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_back").assertIsDisplayed()
+        composeRule.onNodeWithTag("save_exchange_rate").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_settings").assertIsSelected()
+        composeRule.onNodeWithTag("exchange_rate_label").assertIsDisplayed()
+        composeRule.onNodeWithTag("exchange_rate_input").assertIsDisplayed()
+        composeRule.onNodeWithText("円").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsUsesInlineExchangeRateLayoutAtNormalFontScale() {
+        openSettings()
+        composeRule.onNodeWithTag("exchange_rate_label").assertIsDisplayed()
+        composeRule.onNodeWithText("為替設定").assertIsDisplayed()
+        composeRule.onNodeWithText("円").assertIsDisplayed()
+        composeRule.onAllNodesWithText("1以上の整数を入力してください").assertCountEquals(0)
     }
 
     @Test
@@ -195,13 +220,10 @@ class SettingsScreenTest {
         input.performTextClearance()
         input.performTextInput("200")
         val save = composeRule.onNodeWithTag("save_exchange_rate")
-        val back = composeRule.onNodeWithTag("settings_back")
         save.performClick()
         composeRule.waitUntil(5_000) { saveStarted.get() }
         save.assertIsNotEnabled()
-        back.assertIsNotEnabled()
         runCatching { save.performClick() }
-        runCatching { back.performClick() }
         assertEquals(1, saveCalls.get())
         composeRule.onNodeWithTag("settings_heading").assertIsDisplayed()
         releaseSave.complete(Unit)
@@ -234,19 +256,29 @@ class SettingsScreenTest {
     @Test
     fun settingsControlsExposeAccessibleNamesAndAreOperable() {
         openSettings()
-        composeRule.onNodeWithContentDescription("1 USDあたりの円").assertIsDisplayed()
+        val input = composeRule.onNodeWithTag("exchange_rate_input")
+        input.performTextClearance()
+        input.performTextInput("161")
+        composeRule.onNodeWithContentDescription("為替設定、円換算レート").assertIsDisplayed()
+        val semantics = input.fetchSemanticsNode().config
+        val description = semantics[SemanticsProperties.ContentDescription].joinToString()
+        assertEquals("為替設定、円換算レート", description)
+        assertFalse(description.contains("161"))
+        assertEquals("161", semantics[SemanticsProperties.EditableText].text)
+        composeRule.onAllNodesWithContentDescription("為替設定、円換算レート").assertCountEquals(1)
         composeRule.onNodeWithContentDescription("保存").assertIsDisplayed().performClick()
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("サマリー").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("一覧").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("設定").performClick()
-        composeRule.onNodeWithContentDescription("戻る").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("保存しました").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.onNodeWithTag("tab_summary").performClick()
         composeRule.onNodeWithTag("summary_heading").assertIsDisplayed()
     }
 
     private fun assertExchangeRate(value: String) {
         openSettings()
         composeRule.onNodeWithTag("exchange_rate_input").assertTextContains(value)
-        composeRule.onNodeWithTag("settings_back").performClick()
+        composeRule.onNodeWithTag("tab_summary").performClick()
     }
 }
