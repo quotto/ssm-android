@@ -192,7 +192,7 @@ class SettingsScreenTest {
     fun settingsUsesInlineExchangeRateLayoutAtNormalFontScale() {
         openSettings()
         composeRule.onNodeWithTag("exchange_rate_label").assertIsDisplayed()
-        composeRule.onNodeWithText("為替設定").assertIsDisplayed()
+        composeRule.onNodeWithText("為替（1USDあたり）").assertIsDisplayed()
         composeRule.onNodeWithText("円").assertIsDisplayed()
         composeRule.onAllNodesWithText("1以上の整数を入力してください").assertCountEquals(0)
     }
@@ -259,13 +259,13 @@ class SettingsScreenTest {
         val input = composeRule.onNodeWithTag("exchange_rate_input")
         input.performTextClearance()
         input.performTextInput("161")
-        composeRule.onNodeWithContentDescription("為替設定、円換算レート").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("為替（1USDあたり）、円換算レート").assertIsDisplayed()
         val semantics = input.fetchSemanticsNode().config
         val description = semantics[SemanticsProperties.ContentDescription].joinToString()
-        assertEquals("為替設定、円換算レート", description)
+        assertEquals("為替（1USDあたり）、円換算レート", description)
         assertFalse(description.contains("161"))
         assertEquals("161", semantics[SemanticsProperties.EditableText].text)
-        composeRule.onAllNodesWithContentDescription("為替設定、円換算レート").assertCountEquals(1)
+        composeRule.onAllNodesWithContentDescription("為替（1USDあたり）、円換算レート").assertCountEquals(1)
         composeRule.onNodeWithContentDescription("保存").assertIsDisplayed().performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("一覧").fetchSemanticsNodes().isNotEmpty()

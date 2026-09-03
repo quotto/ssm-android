@@ -22,6 +22,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.activity.compose.setContent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.simplesubscriptionmanager.data.AppDatabase
 import com.simplesubscriptionmanager.data.toEntity
@@ -187,6 +189,68 @@ class UiUxDesignTest {
     }
 
     @Test
+    fun currentCurrencyAndCycleChoicesToggleImmediatelyWithAccessibleRectangles() {
+        var minimumTouchTargetPx = 0f
+        composeRule.activity.setContent {
+            val density = LocalDensity.current
+            SideEffect { minimumTouchTargetPx = with(density) { 48.dp.toPx() } }
+            SubscriptionManagerTheme {
+                EditScreen(
+                    existing = null,
+                    categories = emptyList(),
+                    presetSelection = null,
+                    onSave = { Result.success(Unit) },
+                    onSaveSuccess = {},
+                    onPreset = {},
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val initialCurrency = composeRule.onNodeWithTag("currency_jpy")
+        val currencySemantics = initialCurrency.fetchSemanticsNode()
+        assertEquals(Role.RadioButton, currencySemantics.config[SemanticsProperties.Role])
+        assertEquals("rectangle", currencySemantics.config[UiDesignSemantics.Shape])
+        assertTrue(initialCurrency.fetchSemanticsNode().boundsInRoot.height >= minimumTouchTargetPx)
+        assertTrue(composeRule.onNodeWithTag("currency_usd").fetchSemanticsNode().boundsInRoot.height >= minimumTouchTargetPx)
+        assertTrue(composeRule.onNodeWithTag("cycle_monthly").fetchSemanticsNode().boundsInRoot.height >= minimumTouchTargetPx)
+        assertTrue(composeRule.onNodeWithTag("cycle_annual").fetchSemanticsNode().boundsInRoot.height >= minimumTouchTargetPx)
+        initialCurrency.assertIsSelected()
+        assertTrue(initialCurrency.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString().contains("選択中"))
+        assertTrue(composeRule.onNodeWithTag("currency_usd").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString().contains("未選択"))
+        initialCurrency.performClick()
+        val usd = composeRule.onNodeWithTag("currency_usd")
+        usd.assertIsSelected()
+        assertTrue(usd.fetchSemanticsNode().boundsInRoot.height >= minimumTouchTargetPx)
+        composeRule.onNodeWithTag("currency_jpy").assertIsNotSelected()
+        assertTrue(usd.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString().contains("USD、選択中"))
+
+        val cycle = composeRule.onNodeWithTag("cycle_monthly")
+        val cycleSemantics = cycle.fetchSemanticsNode()
+        assertEquals(Role.RadioButton, cycleSemantics.config[SemanticsProperties.Role])
+        assertTrue(cycleSemantics.boundsInRoot.height >= minimumTouchTargetPx)
+        cycle.assertIsSelected().performClick()
+        val annual = composeRule.onNodeWithTag("cycle_annual")
+        annual.assertIsSelected()
+        assertTrue(annual.fetchSemanticsNode().boundsInRoot.height >= minimumTouchTargetPx)
+        composeRule.onNodeWithTag("cycle_monthly").assertIsNotSelected()
+    }
+
+    @Test
+    fun listAndPresetSearchUseAppBackgroundAndListFabIsCircular() {
+        composeRule.onNodeWithTag("tab_list").performClick()
+        val serviceSearch = composeRule.onNodeWithTag("search_service").fetchSemanticsNode().config
+        assertEquals("background", serviceSearch[UiDesignSemantics.ContainerColorRole])
+        assertEquals("circle", composeRule.onNodeWithTag("list_fab").fetchSemanticsNode().config[UiDesignSemantics.Shape])
+
+        composeRule.onNodeWithTag("tab_summary").performClick()
+        composeRule.onNodeWithTag("empty_add_subscription").performClick()
+        composeRule.onNodeWithTag("preset_search_button").performClick()
+        val presetSearch = composeRule.onNodeWithTag("preset_search_field").fetchSemanticsNode().config
+        assertEquals("background", presetSearch[UiDesignSemantics.ContainerColorRole])
+    }
+
+    @Test
     fun summaryHasOneHeadingAndReadsTotalAsLabelScopeAndValue() {
         composeRule.activity.setContent {
             SubscriptionManagerTheme {
@@ -249,11 +313,11 @@ class UiUxDesignTest {
         input.assertIsDisplayed()
         val semantics = input.fetchSemanticsNode().config
         val description = semantics[SemanticsProperties.ContentDescription].joinToString()
-        assertEquals("為替設定、円換算レート", description)
+        assertEquals("為替（1USDあたり）、円換算レート", description)
         assertFalse(description.contains("160"))
         assertEquals("160", semantics[SemanticsProperties.EditableText].text)
-        composeRule.onNodeWithContentDescription("為替設定、円換算レート").assertIsDisplayed()
-        composeRule.onAllNodesWithContentDescription("為替設定、円換算レート").assertCountEquals(1)
+        composeRule.onNodeWithContentDescription("為替（1USDあたり）、円換算レート").assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("為替（1USDあたり）、円換算レート").assertCountEquals(1)
         composeRule.onAllNodesWithText("1 USD =").assertCountEquals(0)
         composeRule.onAllNodesWithText("JPY").assertCountEquals(0)
     }
