@@ -130,11 +130,13 @@ android {
                     device = "Pixel 2"
                     apiLevel = 31
                     systemImageSource = "aosp"
+                    testedAbi = "x86_64"
                 }
                 create("pixelApi36") {
                     device = "Pixel 2"
                     apiLevel = 36
                     systemImageSource = "aosp"
+                    testedAbi = "x86_64"
                 }
             }
         }

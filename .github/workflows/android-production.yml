@@ -116,14 +116,22 @@ jobs:
             "platforms;android-31" "system-images;android-31;default;x86_64" \
             "platforms;android-36" "system-images;android-36;default;x86_64"
 
+      - name: Verify KVM acceleration for Gradle Managed Devices
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+
       - name: Run production unit tests and lint
         run: ./gradlew testProductionDebugUnitTest lintProductionDebug --no-daemon --stacktrace -PproductionGate=true
 
       - name: Run Pixel API 31 GMD with software rendering
-        run: ./gradlew pixelApi31ProductionDebugAndroidTest --no-daemon --stacktrace -PproductionGate=true -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+        run: ./gradlew pixelApi31ProductionDebugAndroidTest --info --no-daemon --stacktrace -PproductionGate=true -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
 
       - name: Run Pixel API 36 GMD with software rendering
-        run: ./gradlew pixelApi36ProductionDebugAndroidTest --no-daemon --stacktrace -PproductionGate=true -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+        run: ./gradlew pixelApi36ProductionDebugAndroidTest --info --no-daemon --stacktrace -PproductionGate=true -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
 
       - name: Restore production upload keystore for the final AAB only
         if: success()
