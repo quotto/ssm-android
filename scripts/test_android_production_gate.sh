@@ -30,6 +30,8 @@ assert_contains "$WORKFLOW" 'cancel-in-progress: false'
 assert_contains "$WORKFLOW" 'PRODUCTION_API_BASE_URL'
 assert_contains "$WORKFLOW" 'FIREBASE_APP_ID_PRODUCTION'
 assert_contains "$WORKFLOW" 'PRODUCTION_GOOGLE_SERVICES_JSON_BASE64'
+assert_contains "$WORKFLOW" 'android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699'
+assert_contains "$WORKFLOW" "packages: ''"
 assert_contains "$WORKFLOW" 'PIPESTATUS\[1\]'
 assert_contains "$WORKFLOW" 'sdkmanager_status'
 assert_contains "$WORKFLOW" 'set \+e'
@@ -58,6 +60,10 @@ test "$secret_env_count" = "1"
 restore_line="$(grep -n 'Restore production Firebase configuration' "$WORKFLOW" | cut -d: -f1)"
 secret_line="$(grep -n 'PRODUCTION_GOOGLE_SERVICES_JSON_BASE64:.*secrets\.' "$WORKFLOW" | cut -d: -f1)"
 test "$secret_line" -gt "$restore_line"
+
+android_setup_line="$(grep -n 'android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699' "$WORKFLOW" | cut -d: -f1)"
+sdkmanager_line="$(grep -n 'yes | sdkmanager --licenses' "$WORKFLOW" | cut -d: -f1)"
+test "$android_setup_line" -lt "$sdkmanager_line"
 
 if grep -ERq 'uses: [^[:space:]]+@v[0-9]+' "$ROOT/.github/workflows"; then
     echo "GitHub Actions must be pinned to commit SHAs" >&2
