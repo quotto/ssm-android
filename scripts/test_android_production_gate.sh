@@ -39,6 +39,15 @@ assert_contains "$WORKFLOW" 'test "\$sdkmanager_status" -eq 0'
 assert_contains "$WORKFLOW" 'test -c /dev/kvm'
 assert_contains "$WORKFLOW" 'sudo chmod 666 /dev/kvm'
 assert_contains "$WORKFLOW" '"\$ANDROID_HOME/emulator/emulator" -accel-check'
+assert_contains "$WORKFLOW" 'Free disk space for Gradle Managed Devices'
+assert_contains "$WORKFLOW" 'sudo rm -rf --'
+assert_contains "$WORKFLOW" '/usr/share/dotnet'
+assert_contains "$WORKFLOW" '/opt/ghc'
+assert_contains "$WORKFLOW" '/usr/local/.ghcup'
+assert_contains "$WORKFLOW" '"\$ANDROID_HOME/ndk"'
+assert_contains "$WORKFLOW" '"\$ANDROID_HOME/cmake"'
+assert_contains "$WORKFLOW" 'available_kib=.*df --output=avail'
+assert_contains "$WORKFLOW" 'minimum_available_kib=18874368'
 assert_contains "$WORKFLOW" 'mobilesdk_app_id'
 assert_contains "$WORKFLOW" 'parsed.username is not None'
 assert_contains "$WORKFLOW" 'parsed.password is not None'
@@ -70,6 +79,12 @@ test "$secret_line" -gt "$restore_line"
 android_setup_line="$(grep -n 'android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699' "$WORKFLOW" | cut -d: -f1)"
 sdkmanager_line="$(grep -n 'yes | sdkmanager --licenses' "$WORKFLOW" | cut -d: -f1)"
 test "$android_setup_line" -lt "$sdkmanager_line"
+
+disk_cleanup_line="$(grep -n 'Free disk space for Gradle Managed Devices' "$WORKFLOW" | cut -d: -f1)"
+disk_check_line="$(grep -n 'minimum_available_kib=18874368' "$WORKFLOW" | cut -d: -f1)"
+test "$android_setup_line" -lt "$disk_cleanup_line"
+test "$disk_cleanup_line" -lt "$sdkmanager_line"
+test "$sdkmanager_line" -lt "$disk_check_line"
 
 kvm_check_line="$(grep -n 'test -c /dev/kvm' "$WORKFLOW" | cut -d: -f1)"
 first_gmd_line="$(grep -n 'pixelApi31ProductionDebugAndroidTest' "$WORKFLOW" | cut -d: -f1)"
