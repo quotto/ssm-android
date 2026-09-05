@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Density
 import android.view.WindowInsets
+import android.view.inputmethod.InputMethodManager
 import android.graphics.Rect
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
@@ -70,6 +71,14 @@ class MainActivityTest {
 
     private fun insert(subscription: Subscription) = runBlocking {
         database.subscriptionDao().insert(subscription.toEntity(now = 1_000, createdAt = 1_000))
+    }
+
+    private fun hideSoftwareKeyboard() {
+        composeRule.activity.runOnUiThread {
+            val inputMethodManager = composeRule.activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            inputMethodManager.hideSoftInputFromWindow(composeRule.activity.window.decorView.windowToken, 0)
+        }
+        composeRule.waitForIdle()
     }
 
     @Test
@@ -339,6 +348,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("service_name").performTextInput("新しいサービス")
         composeRule.onNodeWithTag("amount").performTextClearance()
         composeRule.onNodeWithTag("amount").performTextInput("100")
+        hideSoftwareKeyboard()
         composeRule.onNodeWithTag("cycle_monthly").assertIsSelected()
         composeRule.onNodeWithTag("cycle_annual").performClick()
         composeRule.onNodeWithTag("cycle_annual").assertIsSelected()
@@ -397,7 +407,7 @@ class MainActivityTest {
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_candidate_仕事").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithTag("category_candidate_仕事").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("category_candidate_仕事").performClick()
-        composeRule.onNodeWithTag("preset_search_button").performClick()
+        composeRule.onNodeWithTag("preset_search_button").performScrollTo().performClick()
         composeRule.onNodeWithText("プリセット検索").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("戻る").performClick()
         composeRule.onNodeWithTag("edit_heading").assertIsDisplayed()
@@ -474,7 +484,8 @@ class MainActivityTest {
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithTag("subscription_card_$id").performClick()
         composeRule.onNodeWithTag("amount").performTextInput("1")
-        composeRule.onNodeWithTag("save_subscription").performClick()
+        hideSoftwareKeyboard()
+        composeRule.onNodeWithTag("save_subscription").performScrollTo().performClick()
         composeRule.onNodeWithText("保存に失敗しました。もう一度お試しください。").assertIsDisplayed()
         val errorSemantics = composeRule.onNodeWithTag("save_error").fetchSemanticsNode().config
         assertEquals(LiveRegionMode.Polite, errorSemantics[SemanticsProperties.LiveRegion])
@@ -505,7 +516,7 @@ class MainActivityTest {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         composeRule.onNodeWithTag("service_name").performTextInput("再試行保存")
         composeRule.onNodeWithTag("amount").performTextInput("100")
-        composeRule.onNodeWithTag("save_subscription").performClick()
+        composeRule.onNodeWithTag("save_subscription").performScrollTo().performClick()
         composeRule.waitUntil(5_000) { saveStarted.isCompleted }
 
         composeRule.activityRule.scenario.recreate()
@@ -545,7 +556,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithTag("subscription_card_$id").performClick()
         composeRule.onNodeWithTag("status_inactive").performClick()
-        composeRule.onNodeWithTag("save_subscription").performClick()
+        composeRule.onNodeWithTag("save_subscription").performScrollTo().performClick()
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("保存しました").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("保存しました").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_list").performClick()
@@ -564,6 +575,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("service_name").performTextInput("再生成保持サービス")
         composeRule.onNodeWithTag("amount").performTextInput("1200")
         composeRule.onNodeWithTag("category_name").performTextInput("保持カテゴリ")
+        hideSoftwareKeyboard()
         composeRule.onNodeWithTag("cycle_annual").performClick()
         composeRule.onNodeWithTag("currency_usd").performClick()
         composeRule.onNodeWithTag("cycle_annual").assertIsSelected()

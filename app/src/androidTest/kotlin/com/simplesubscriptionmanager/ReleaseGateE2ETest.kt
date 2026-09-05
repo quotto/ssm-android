@@ -2,6 +2,7 @@ package com.simplesubscriptionmanager
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.view.inputmethod.InputMethodManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -37,6 +39,14 @@ class ReleaseGateE2ETest {
     private val database = AppDatabase.getInstance(context)
     private val preferences = PreferencesRepository(context)
 
+    private fun hideSoftwareKeyboard() {
+        composeRule.activity.runOnUiThread {
+            val inputMethodManager = composeRule.activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            inputMethodManager.hideSoftInputFromWindow(composeRule.activity.window.decorView.windowToken, 0)
+        }
+        composeRule.waitForIdle()
+    }
+
     @Before
     fun clearLocalData() = runBlocking {
         database.openHelper.writableDatabase.execSQL("DELETE FROM subscriptions")
@@ -57,7 +67,8 @@ class ReleaseGateE2ETest {
         composeRule.onNodeWithTag("service_name").performTextInput("E2Eサービス")
         composeRule.onNodeWithTag("amount").performTextInput("120")
         composeRule.onNodeWithTag("category_name").performTextInput("エンタメ")
-        composeRule.onNodeWithTag("save_subscription").performClick()
+        hideSoftwareKeyboard()
+        composeRule.onNodeWithTag("save_subscription").performScrollTo().performClick()
 
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty()
