@@ -36,12 +36,17 @@ assert_contains "$WORKFLOW" 'PIPESTATUS\[1\]'
 assert_contains "$WORKFLOW" 'sdkmanager_status'
 assert_contains "$WORKFLOW" 'set \+e'
 assert_contains "$WORKFLOW" 'test "\$sdkmanager_status" -eq 0'
+assert_contains "$WORKFLOW" 'test -c /dev/kvm'
+assert_contains "$WORKFLOW" 'sudo chmod 666 /dev/kvm'
+assert_contains "$WORKFLOW" '"\$ANDROID_HOME/emulator/emulator" -accel-check'
 assert_contains "$WORKFLOW" 'mobilesdk_app_id'
 assert_contains "$WORKFLOW" 'parsed.username is not None'
 assert_contains "$WORKFLOW" 'parsed.password is not None'
 assert_contains "$WORKFLOW" 'pixelApi31ProductionDebugAndroidTest'
 assert_contains "$WORKFLOW" 'pixelApi36ProductionDebugAndroidTest'
 assert_contains "$WORKFLOW" 'swiftshader_indirect'
+assert_contains "$WORKFLOW" 'pixelApi31ProductionDebugAndroidTest.*--info'
+assert_contains "$WORKFLOW" 'pixelApi36ProductionDebugAndroidTest.*--info'
 assert_contains "$WORKFLOW" 'bundleProductionRelease'
 assert_contains "$WORKFLOW" 'retention-days: 14'
 assert_contains "$WORKFLOW" 'if: failure\(\)'
@@ -51,6 +56,7 @@ assert_contains "$GRADLE" 'create\("pixelApi31"\)'
 assert_contains "$GRADLE" 'apiLevel = 31'
 assert_contains "$GRADLE" 'create\("pixelApi36"\)'
 assert_contains "$GRADLE" 'apiLevel = 36'
+test "$(grep -c 'testedAbi = "x86_64"' "$GRADLE")" = "2"
 assert_contains "$GRADLE" 'create\("production"\)'
 assert_contains "$GRADLE" 'productionGate'
 assert_contains "$ROOT/buildSrc/src/main/kotlin/BuildConfiguration.kt" 'uri.userInfo == null'
@@ -64,6 +70,10 @@ test "$secret_line" -gt "$restore_line"
 android_setup_line="$(grep -n 'android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699' "$WORKFLOW" | cut -d: -f1)"
 sdkmanager_line="$(grep -n 'yes | sdkmanager --licenses' "$WORKFLOW" | cut -d: -f1)"
 test "$android_setup_line" -lt "$sdkmanager_line"
+
+kvm_check_line="$(grep -n 'test -c /dev/kvm' "$WORKFLOW" | cut -d: -f1)"
+first_gmd_line="$(grep -n 'pixelApi31ProductionDebugAndroidTest' "$WORKFLOW" | cut -d: -f1)"
+test "$kvm_check_line" -lt "$first_gmd_line"
 
 if grep -ERq 'uses: [^[:space:]]+@v[0-9]+' "$ROOT/.github/workflows"; then
     echo "GitHub Actions must be pinned to commit SHAs" >&2
