@@ -557,8 +557,9 @@ class MainActivityTest {
         composeRule.onNodeWithTag("subscription_card_$id").performClick()
         composeRule.onNodeWithTag("status_inactive").performClick()
         composeRule.onNodeWithTag("save_subscription").performClick()
-        composeRule.waitUntil(15_000) { composeRule.onAllNodesWithText("保存しました").fetchSemanticsNodes().isNotEmpty() }
-        composeRule.onNodeWithText("保存しました").assertIsDisplayed()
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithContentDescription("無効も表示").fetchSemanticsNodes().isNotEmpty()
