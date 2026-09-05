@@ -79,6 +79,9 @@ class ReleaseGateE2ETest {
         composeRule.onNodeWithText("120円/月").assertIsDisplayed()
 
         composeRule.onNodeWithTag("search_service").performTextInput("e2e")
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("E2Eサービス").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("E2Eサービス").assertIsDisplayed()
         composeRule.onNodeWithText("E2Eサービス").performTouchInput { swipeRight() }
         composeRule.onNodeWithText("完全に削除され、復元できません。").assertIsDisplayed()
