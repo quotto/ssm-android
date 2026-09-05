@@ -80,6 +80,7 @@ class ReleaseGateE2ETest {
         composeRule.onNodeWithText("120円/月").assertIsDisplayed()
 
         composeRule.onNodeWithTag("search_service").performTextReplacement("E2E")
+        hideSoftwareKeyboard()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("E2Eサービス").fetchSemanticsNodes().isNotEmpty()
         }
