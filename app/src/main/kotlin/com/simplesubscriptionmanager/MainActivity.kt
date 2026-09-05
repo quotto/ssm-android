@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -83,6 +85,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.text.KeyboardOptions
@@ -139,6 +143,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Home
+
+/** Semantics-only visual contracts used by UI regression tests. */
+object UiDesignSemantics {
+    val Shape = SemanticsPropertyKey<String>("UiDesignShape")
+    val ContainerColorRole = SemanticsPropertyKey<String>("UiDesignContainerColorRole")
+}
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels {
@@ -459,7 +469,16 @@ private fun ListScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             )
         },
-        floatingActionButton = { FloatingActionButton(onClick = onAdd, modifier = Modifier.testTag("list_fab").semantics { contentDescription = addDescription }) { Icon(Icons.Default.Add, contentDescription = null) } },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = onAdd,
+                shape = androidx.compose.foundation.shape.CircleShape,
+                modifier = Modifier.testTag("list_fab").semantics {
+                    contentDescription = addDescription
+                    this[UiDesignSemantics.Shape] = "circle"
+                },
+            ) { Icon(Icons.Default.Add, contentDescription = null) }
+        },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp),
@@ -480,7 +499,15 @@ private fun ListScreen(
                         }
                     },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("search_service"),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.background,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.background,
+                        disabledContainerColor = MaterialTheme.colorScheme.background,
+                        errorContainerColor = MaterialTheme.colorScheme.background,
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("search_service").semantics {
+                        this[UiDesignSemantics.ContainerColorRole] = "background"
+                    },
                 )
             }
             item {
@@ -730,6 +757,42 @@ private fun DeleteConfirmationDialog(
 }
 
 @Composable
+private fun RowScope.RectangularChoiceToggle(
+    label: String,
+    selected: Boolean,
+    tag: String,
+    accessibilityDescription: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RectangleShape,
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.weight(1f),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.RadioButton, onClick = onClick)
+                .testTag(tag)
+                .semantics {
+                    this.selected = selected
+                    contentDescription = accessibilityDescription
+                    this[UiDesignSemantics.Shape] = "rectangle"
+                },
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            Text(
+                label,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 internal fun EditScreen(
     existing: Subscription?,
@@ -907,16 +970,56 @@ internal fun EditScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.currency), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                            SegmentedButton(currency == Currency.JPY.name, { currency = Currency.JPY.name }, SegmentedButtonDefaults.itemShape(0, 2), Modifier.testTag("currency_jpy")) { Text(stringResource(R.string.jpy)) }
-                            SegmentedButton(currency == Currency.USD.name, { currency = Currency.USD.name }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.testTag("currency_usd")) { Text(stringResource(R.string.usd)) }
+                        Row(Modifier.fillMaxWidth()) {
+                            RectangularChoiceToggle(
+                                label = stringResource(R.string.jpy),
+                                selected = currency == Currency.JPY.name,
+                                tag = "currency_jpy",
+                                accessibilityDescription = if (currency == Currency.JPY.name) {
+                                    stringResource(R.string.currency_toggle_accessibility, stringResource(R.string.jpy), stringResource(R.string.usd))
+                                } else {
+                                    stringResource(R.string.toggle_unselected_accessibility, stringResource(R.string.jpy))
+                                },
+                                onClick = { currency = if (currency == Currency.JPY.name) Currency.USD.name else Currency.JPY.name },
+                            )
+                            RectangularChoiceToggle(
+                                label = stringResource(R.string.usd),
+                                selected = currency == Currency.USD.name,
+                                tag = "currency_usd",
+                                accessibilityDescription = if (currency == Currency.USD.name) {
+                                    stringResource(R.string.currency_toggle_accessibility, stringResource(R.string.usd), stringResource(R.string.jpy))
+                                } else {
+                                    stringResource(R.string.toggle_unselected_accessibility, stringResource(R.string.usd))
+                                },
+                                onClick = { currency = if (currency == Currency.USD.name) Currency.JPY.name else Currency.USD.name },
+                            )
                         }
                     }
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.billing_cycle), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                            SegmentedButton(cycle == BillingCycle.MONTHLY.name, { cycle = BillingCycle.MONTHLY.name }, SegmentedButtonDefaults.itemShape(0, 2), Modifier.testTag("cycle_monthly")) { Text(stringResource(R.string.monthly)) }
-                            SegmentedButton(cycle == BillingCycle.ANNUAL.name, { cycle = BillingCycle.ANNUAL.name }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.testTag("cycle_annual")) { Text(stringResource(R.string.annual)) }
+                        Row(Modifier.fillMaxWidth()) {
+                            RectangularChoiceToggle(
+                                label = stringResource(R.string.monthly),
+                                selected = cycle == BillingCycle.MONTHLY.name,
+                                tag = "cycle_monthly",
+                                accessibilityDescription = if (cycle == BillingCycle.MONTHLY.name) {
+                                    stringResource(R.string.billing_cycle_toggle_accessibility, stringResource(R.string.monthly), stringResource(R.string.annual))
+                                } else {
+                                    stringResource(R.string.toggle_unselected_accessibility, stringResource(R.string.monthly))
+                                },
+                                onClick = { cycle = if (cycle == BillingCycle.MONTHLY.name) BillingCycle.ANNUAL.name else BillingCycle.MONTHLY.name },
+                            )
+                            RectangularChoiceToggle(
+                                label = stringResource(R.string.annual),
+                                selected = cycle == BillingCycle.ANNUAL.name,
+                                tag = "cycle_annual",
+                                accessibilityDescription = if (cycle == BillingCycle.ANNUAL.name) {
+                                    stringResource(R.string.billing_cycle_toggle_accessibility, stringResource(R.string.annual), stringResource(R.string.monthly))
+                                } else {
+                                    stringResource(R.string.toggle_unselected_accessibility, stringResource(R.string.annual))
+                                },
+                                onClick = { cycle = if (cycle == BillingCycle.ANNUAL.name) BillingCycle.MONTHLY.name else BillingCycle.ANNUAL.name },
+                            )
                         }
                     }
                 }
@@ -1104,7 +1207,15 @@ private fun PresetSearchScreen(
                     }
                 },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("preset_search_field"),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.background,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.background,
+                    disabledContainerColor = MaterialTheme.colorScheme.background,
+                    errorContainerColor = MaterialTheme.colorScheme.background,
+                ),
+                modifier = Modifier.fillMaxWidth().testTag("preset_search_field").semantics {
+                    this[UiDesignSemantics.ContainerColorRole] = "background"
+                },
             )
             FilterChip(
                 selected = categoriesExpanded,

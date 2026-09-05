@@ -105,7 +105,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("period_switch").performClick()
         composeRule.onNodeWithContentDescription("年額合計、0円").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_settings").performClick()
-        composeRule.onNodeWithText("為替設定").assertIsDisplayed()
+        composeRule.onNodeWithText("為替（1USDあたり）").assertIsDisplayed()
     }
 
     @Test

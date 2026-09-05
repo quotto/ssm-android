@@ -35,9 +35,9 @@
     <string name="monthly_price">%1$s円/月</string>
     <string name="annual_price">%1$s円/年</string>
     <string name="edit">編集</string>
-    <string name="exchange_rate">為替設定</string>
+    <string name="exchange_rate">為替（1USDあたり）</string>
     <string name="yen_suffix">円</string>
-    <string name="exchange_rate_accessibility">為替設定、円換算レート</string>
+    <string name="exchange_rate_accessibility">為替（1USDあたり）、円換算レート</string>
     <string name="exchange_rate_supporting">1以上の整数を入力してください</string>
     <string name="settings_save_error">換算レートを保存できませんでした。もう一度お試しください。</string>
     <string name="settings_loading">設定を読み込んでいます</string>
@@ -68,6 +68,9 @@
     <string name="currency">通貨</string>
     <string name="jpy">JPY</string>
     <string name="usd">USD</string>
+    <string name="currency_toggle_accessibility">%1$s、選択中。タップで%2$sに切り替え</string>
+    <string name="billing_cycle_toggle_accessibility">%1$s、選択中。タップで%2$sに切り替え</string>
+    <string name="toggle_unselected_accessibility">%1$s、未選択。タップで選択</string>
     <string name="status">ステータス</string>
     <string name="active">有効</string>
     <string name="empty_subscriptions">登録されたサブスクリプションはありません</string>
