@@ -3,6 +3,7 @@
     <string name="app_name">サブスクリプション管理</string>
     <string name="tab_summary">サマリー</string>
     <string name="tab_list">一覧</string>
+    <string name="tab_category">カテゴリ</string>
     <string name="summary_icon">合</string>
     <string name="list_icon">一</string>
     <string name="add_icon">＋</string>
@@ -85,6 +86,18 @@
     <string name="service_name_supporting">必須、100文字以内</string>
     <string name="amount_supporting">0円以上、1億円以下の整数</string>
     <string name="category_supporting">任意、100文字以内</string>
+    <string name="category_loading">カテゴリを読み込んでいます</string>
+    <string name="category_load_error">カテゴリを読み込めませんでした。入力内容は保持されています。</string>
+    <string name="retry">再試行</string>
+    <string name="new_category_color">カテゴリの色</string>
+    <string name="category_color_read_only">現在の色</string>
+    <string name="category_heading">カテゴリ</string>
+    <string name="category_add">カテゴリを追加</string>
+    <string name="category_edit">カテゴリを編集</string>
+    <string name="category_empty">カテゴリはありません</string>
+    <string name="category_delete_message">このカテゴリを削除すると、紐づくサブスクリプションはカテゴリなしになります。元に戻せません。</string>
+    <string name="category_duplicate">同じカテゴリ名が登録されています</string>
+    <string name="category_not_found">対象のカテゴリが見つかりません</string>
     <string name="delete">削除</string>
     <string name="delete_title">サブスクリプションを削除</string>
     <string name="deleting">削除中</string>

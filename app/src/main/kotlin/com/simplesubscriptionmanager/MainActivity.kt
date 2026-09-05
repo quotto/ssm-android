@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -106,11 +107,14 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.simplesubscriptionmanager.data.AppDatabase
 import com.simplesubscriptionmanager.data.PreferencesRepository
+import com.simplesubscriptionmanager.data.CategoryRepository
 import com.simplesubscriptionmanager.data.PresetRepository
 import com.simplesubscriptionmanager.data.PresetEntity
 import com.simplesubscriptionmanager.data.SubscriptionRepository
 import com.simplesubscriptionmanager.domain.Status
 import com.simplesubscriptionmanager.domain.Subscription
+import com.simplesubscriptionmanager.domain.Category
+import com.simplesubscriptionmanager.domain.DEFAULT_CATEGORY_COLOR
 import com.simplesubscriptionmanager.domain.BillingCycle
 import com.simplesubscriptionmanager.domain.Currency
 import com.simplesubscriptionmanager.domain.annualAmountYenExact
@@ -124,6 +128,11 @@ import com.simplesubscriptionmanager.ui.availablePresetCycles
 import com.simplesubscriptionmanager.ui.composePresetServiceName
 import com.simplesubscriptionmanager.ui.presetPrice
 import com.simplesubscriptionmanager.ui.MainViewModel
+import com.simplesubscriptionmanager.ui.CategoryInputResolution
+import com.simplesubscriptionmanager.ui.filterCategoryCandidates
+import com.simplesubscriptionmanager.ui.resolveCategoryInput
+import com.simplesubscriptionmanager.ui.parseCategoryColor
+import com.simplesubscriptionmanager.ui.categoryContentColor
 import com.simplesubscriptionmanager.network.FirebaseAnonymousAuthProvider
 import com.simplesubscriptionmanager.network.PresetApiClient
 import com.simplesubscriptionmanager.sync.PresetSynchronizer
@@ -142,12 +151,14 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Home
 
 /** Semantics-only visual contracts used by UI regression tests. */
 object UiDesignSemantics {
     val Shape = SemanticsPropertyKey<String>("UiDesignShape")
     val ContainerColorRole = SemanticsPropertyKey<String>("UiDesignContainerColorRole")
+    val CategoryColorHex = SemanticsPropertyKey<String>("CategoryColorHex")
 }
 
 class MainActivity : ComponentActivity() {
@@ -161,10 +172,11 @@ class MainActivity : ComponentActivity() {
             syncStateStore = preferences,
         )
         MainViewModel.factory(
-            subscriptionsRepository = SubscriptionRepository(database.subscriptionDao()),
+            subscriptionsRepository = SubscriptionRepository(database),
             preferencesRepository = preferences,
             presetSynchronizer = synchronizer,
             presetReader = presetRepository,
+            categoryRepository = CategoryRepository(database.categoryDao()),
         )
     }
 
@@ -182,6 +194,9 @@ private object Destinations {
     const val EDIT_WITH_ID = "edit/{id}"
     const val PRESET_SEARCH = "preset_search"
     const val SETTINGS = "settings"
+    const val CATEGORY = "category"
+    const val CATEGORY_NEW = "category/new"
+    const val CATEGORY_EDIT = "category/edit/{id}"
 }
 
 data class PresetSelection(
@@ -197,8 +212,11 @@ data class PresetSelection(
 fun SubscriptionManagerApp(
     viewModel: MainViewModel,
     saveSubscription: suspend (Subscription) -> Result<Unit> = viewModel::save,
+    saveSubscriptionWithCategory: suspend (Subscription, Category?) -> Result<Unit> = viewModel::saveWithCategory,
     saveExchangeRate: suspend (Long) -> Result<Unit> = viewModel::saveExchangeRate,
     deleteSubscription: suspend (Subscription) -> Result<Unit> = viewModel::delete,
+    saveCategory: suspend (Category) -> Result<Unit> = viewModel::saveCategory,
+    deleteCategory: suspend (Category) -> Result<Unit> = viewModel::deleteCategory,
 ) {
     val navController = rememberNavController()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -208,12 +226,6 @@ fun SubscriptionManagerApp(
     val syncErrorMessage = stringResource(R.string.preset_sync_error)
     val savedMessage = stringResource(R.string.saved)
     val deletedMessage = stringResource(R.string.deleted)
-    val editableCategories = remember(state.categories, state.subscriptions) {
-        (state.categories + state.subscriptions.mapNotNull { it.categoryName })
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .sorted()
-    }
     LaunchedEffect(state.presetSyncError) {
         if (state.presetSyncError) {
             snackbarHostState.showSnackbar(syncErrorMessage)
@@ -228,14 +240,23 @@ fun SubscriptionManagerApp(
         }
         coroutineScope.launch { snackbarHostState.showSnackbar(message) }
     }
+    fun navigateToCategoryWithMessage(message: String) {
+        navController.navigate(Destinations.CATEGORY) {
+            popUpTo(Destinations.CATEGORY) { inclusive = false }
+            launchSingleTop = true
+        }
+        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+    }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val current = currentBackStackEntry?.destination?.route
     val showBottomBar = current == Destinations.SUMMARY || current == Destinations.LIST ||
-        current == Destinations.SETTINGS || current == Destinations.EDIT ||
+        current == Destinations.SETTINGS || current == Destinations.CATEGORY ||
+        current == Destinations.CATEGORY_NEW || current == Destinations.CATEGORY_EDIT || current == Destinations.EDIT ||
         current == Destinations.EDIT_WITH_ID || current == Destinations.PRESET_SEARCH
     val tabs = listOf(
         Destinations.LIST to R.string.tab_list,
         Destinations.SUMMARY to R.string.tab_summary,
+        Destinations.CATEGORY to R.string.tab_category,
         Destinations.SETTINGS to R.string.settings,
     )
 
@@ -268,6 +289,7 @@ fun SubscriptionManagerApp(
                                     imageVector = when (route) {
                                         Destinations.LIST -> Icons.AutoMirrored.Filled.List
                                         Destinations.SUMMARY -> Icons.Default.Home
+                                        Destinations.CATEGORY -> Icons.Default.Star
                                         else -> Icons.Default.Settings
                                     },
                                     contentDescription = null,
@@ -303,12 +325,18 @@ fun SubscriptionManagerApp(
             composable(Destinations.EDIT) {
                 EditScreen(
                     existing = null,
-                    categories = editableCategories,
-                    onSave = saveSubscription,
+                    categories = state.categories,
+                    categoriesLoaded = state.categoriesLoaded,
+                    categoryLoadError = state.categoryLoadError,
+                    onSave = { subscription, category ->
+                        if (category == null) saveSubscription(subscription)
+                        else saveSubscriptionWithCategory(subscription, category)
+                    },
                     onSaveSuccess = { navigateToListWithMessage(savedMessage) },
                     presetSelection = presetSelection,
                     onPreset = { navController.navigate(Destinations.PRESET_SEARCH) },
                     onBack = { presetSelection = null; navController.popBackStack() },
+                    onRetryCategories = viewModel::retryCategories,
                 )
             }
             composable(
@@ -321,12 +349,18 @@ fun SubscriptionManagerApp(
                     existing == null -> EditNotFoundScreen(onBack = { navController.popBackStack() })
                     else -> EditScreen(
                         existing = existing,
-                        categories = editableCategories,
-                        onSave = saveSubscription,
+                        categories = state.categories,
+                        categoriesLoaded = state.categoriesLoaded,
+                        categoryLoadError = state.categoryLoadError,
+                        onSave = { subscription, category ->
+                            if (category == null) saveSubscription(subscription)
+                            else saveSubscriptionWithCategory(subscription, category)
+                        },
                         onSaveSuccess = { navigateToListWithMessage(savedMessage) },
                         presetSelection = presetSelection,
                         onPreset = { navController.navigate(Destinations.PRESET_SEARCH) },
                         onBack = { presetSelection = null; navController.popBackStack() },
+                        onRetryCategories = viewModel::retryCategories,
                     )
                 }
             }
@@ -350,6 +384,58 @@ fun SubscriptionManagerApp(
                     )
                 } else {
                     SettingsLoadingScreen()
+                }
+            }
+            composable(Destinations.CATEGORY) {
+                CategoryManagementScreen(
+                    categories = state.categories,
+                    loaded = state.categoriesLoaded,
+                    loadError = state.categoryLoadError,
+                    onAdd = { navController.navigate(Destinations.CATEGORY_NEW) },
+                    onEdit = { id -> navController.navigate("category/edit/$id") },
+                    onDelete = deleteCategory,
+                    onDeleted = { coroutineScope.launch { snackbarHostState.showSnackbar(deletedMessage) } },
+                    onRetry = viewModel::retryCategories,
+                )
+            }
+            composable(Destinations.CATEGORY_NEW) {
+                when {
+                    !state.categoriesLoaded -> CategoryEditorLoadingScreen(onBack = { navController.popBackStack() })
+                    state.categoryLoadError -> CategoryEditorLoadErrorScreen(
+                        onRetry = viewModel::retryCategories,
+                        onBack = { navController.popBackStack() },
+                    )
+                    else -> CategoryEditorScreen(
+                        existing = null,
+                        categories = state.categories,
+                        onSave = saveCategory,
+                        onSaved = { navigateToCategoryWithMessage(savedMessage) },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+            composable(
+                Destinations.CATEGORY_EDIT,
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            ) { entry ->
+                val category = state.categories.firstOrNull { it.id == entry.arguments?.getString("id") }
+                if (!state.categoriesLoaded) {
+                    CategoryEditorLoadingScreen(onBack = { navController.popBackStack() })
+                } else if (state.categoryLoadError) {
+                    CategoryEditorLoadErrorScreen(
+                        onRetry = viewModel::retryCategories,
+                        onBack = { navController.popBackStack() },
+                    )
+                } else if (category == null) {
+                    EditNotFoundScreen(onBack = { navController.popBackStack() })
+                } else {
+                    CategoryEditorScreen(
+                        existing = category,
+                        categories = state.categories,
+                        onSave = saveCategory,
+                        onSaved = { navigateToCategoryWithMessage(savedMessage) },
+                        onBack = { navController.popBackStack() },
+                    )
                 }
             }
         }
@@ -638,23 +724,34 @@ private fun SubscriptionRow(
         } else {
             stringResource(R.string.annual_yen_amount, amount?.let(::formatYen).orEmpty())
         }
-        val metaText = subscription.categoryName ?: stringResource(R.string.category_none)
+        val metaText = subscription.categoryName
         val inactiveLabel = stringResource(R.string.inactive)
         val deleteActionLabel = stringResource(R.string.delete)
+        val categoryBackground = subscription.categoryColor?.let(::parseCategoryColor)
+        val cardContent = categoryBackground?.let(::categoryContentColor) ?: MaterialTheme.colorScheme.onSurface
+        val cardColors = categoryBackground?.let {
+            CardDefaults.cardColors(containerColor = it, contentColor = cardContent)
+        } ?: CardDefaults.cardColors()
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.medium,
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = if (inactive) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surface,
-            ),
+            colors = cardColors,
         ) {
             Column(
                 Modifier.fillMaxWidth()
                     .clickable(role = Role.Button, onClick = onEdit)
                     .testTag("subscription_card_${subscription.id}")
                     .semantics {
-                        contentDescription = "${subscription.serviceName}、$priceText、$metaText${if (inactive) "、$inactiveLabel" else ""}、編集可能"
+                        this[UiDesignSemantics.CategoryColorHex] = subscription.categoryColor ?: "none"
+                        contentDescription = buildString {
+                            append(subscription.serviceName)
+                            append("、")
+                            append(priceText)
+                            metaText?.let { append("、"); append(it) }
+                            if (inactive) { append("、"); append(inactiveLabel) }
+                            append("、編集可能")
+                        }
                         customActions = listOf(
                             CustomAccessibilityAction(deleteActionLabel) {
                                 onRequestDelete()
@@ -670,26 +767,28 @@ private fun SubscriptionRow(
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                color = if (inactive) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                color = cardContent,
                 modifier = Modifier.testTag("subscription_service_${subscription.id}"),
             )
             if (largeText) {
                 Text(priceText, modifier = Modifier.testTag("subscription_amount_${subscription.id}"))
-                Text(metaText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("subscription_meta_${subscription.id}"))
-                if (inactive) Text(stringResource(R.string.inactive), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                metaText?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = cardContent, modifier = Modifier.testTag("subscription_meta_${subscription.id}")) }
+                if (inactive) Text(stringResource(R.string.inactive), style = MaterialTheme.typography.labelLarge, color = cardContent)
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.Top) {
-                    Text(
-                        metaText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(end = 12.dp).testTag("subscription_meta_${subscription.id}"),
-                    )
+                    metaText?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cardContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp).testTag("subscription_meta_${subscription.id}"),
+                        )
+                    } ?: Spacer(Modifier.weight(1f))
                     Text(priceText, modifier = Modifier.wrapContentWidth().testTag("subscription_amount_${subscription.id}"))
                 }
-                if (inactive) Text(inactiveLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (inactive) Text(inactiveLabel, style = MaterialTheme.typography.labelLarge, color = cardContent)
             }
             }
         }
@@ -796,12 +895,15 @@ private fun RowScope.RectangularChoiceToggle(
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 internal fun EditScreen(
     existing: Subscription?,
-    categories: List<String>,
+    categories: List<Category>,
+    categoriesLoaded: Boolean = true,
+    categoryLoadError: Boolean = false,
     presetSelection: PresetSelection?,
-    onSave: suspend (Subscription) -> Result<Unit>,
+    onSave: suspend (Subscription, Category?) -> Result<Unit>,
     onSaveSuccess: () -> Unit,
     onPreset: () -> Unit,
     onBack: () -> Unit,
+    onRetryCategories: () -> Unit = {},
 ) {
     val presetSelectDescription = stringResource(R.string.preset_select)
     val backDescription = stringResource(R.string.back)
@@ -842,9 +944,11 @@ internal fun EditScreen(
     )
     val currentForm = listOf(serviceName, amountText, categoryName, cycle, currency, status)
     val isDirty = currentForm != initialForm
+    val categoryResolution = resolveCategoryInput(categories, categoryName)
+    val categoryReady = categoryName.trimEnd().isBlank() || (categoriesLoaded && !categoryLoadError)
     val currentInputValid = validateName(serviceName).isSuccess &&
         validateAmount(amountText).isSuccess &&
-        validateOptionalName(categoryName).isSuccess
+        validateOptionalName(categoryName).isSuccess && categoryReady
 
     LaunchedEffect(focusField) {
         focusField?.let { field ->
@@ -888,14 +992,29 @@ internal fun EditScreen(
             billingCycle = BillingCycle.valueOf(cycle),
             amount = validatedAmount.getOrThrow(),
             currency = Currency.valueOf(currency),
-            categoryName = validatedCategory.getOrThrow(),
+            categoryName = when (val resolution = categoryResolution) {
+                CategoryInputResolution.None -> null
+                is CategoryInputResolution.Existing -> resolution.category.name
+                is CategoryInputResolution.New -> resolution.name
+            },
+            categoryId = (categoryResolution as? CategoryInputResolution.Existing)?.category?.id,
+            categoryColor = when (val resolution = categoryResolution) {
+                CategoryInputResolution.None -> null
+                is CategoryInputResolution.Existing -> resolution.category.color
+                is CategoryInputResolution.New -> resolution.color
+            },
             status = Status.valueOf(status),
             id = existing?.id.orEmpty(),
         )
         saving = true
         coroutineScope.launch {
             val result = try {
-                onSave(subscription)
+                val requestedCategory = when (val resolution = categoryResolution) {
+                    CategoryInputResolution.None -> null
+                    is CategoryInputResolution.Existing -> resolution.category
+                    is CategoryInputResolution.New -> Category(name = resolution.name, color = resolution.color)
+                }
+                onSave(subscription, requestedCategory)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -1046,9 +1165,14 @@ internal fun EditScreen(
                 Text(stringResource(R.string.category_name), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                 TextField(
                     value = categoryName,
-                    onValueChange = { categoryName = it; categoryError = validateOptionalName(it).exceptionOrNull()?.message; saveError = false },
+                    onValueChange = { value ->
+                        categoryName = value
+                        categoryError = validateOptionalName(value).exceptionOrNull()?.message
+                        saveError = false
+                    },
                     label = null,
                     colors = inputColors,
+                    enabled = categoriesLoaded && !categoryLoadError,
                     isError = categoryError != null,
                     supportingText = { FieldSupportingText(categoryError, "category_name_error") },
                     modifier = Modifier.fillMaxWidth().focusRequester(categoryFocusRequester).testTag("category_name").semantics {
@@ -1056,10 +1180,44 @@ internal fun EditScreen(
                         categoryError?.let { message -> error(message); liveRegion = LiveRegionMode.Polite }
                     },
                 )
-                if (categories.isNotEmpty()) {
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        categories.forEach { candidate ->
-                            FilterChip(categoryName == candidate, { categoryName = candidate }, label = { Text(candidate) }, modifier = Modifier.testTag("category_candidate_$candidate"))
+                when {
+                    !categoriesLoaded -> LoadingState(
+                        message = stringResource(R.string.category_loading),
+                        tag = "category_loading",
+                    )
+                    categoryLoadError -> {
+                        ErrorMessage(
+                            message = stringResource(R.string.category_load_error),
+                            tag = "category_load_error",
+                        )
+                        TextButton(
+                            onClick = onRetryCategories,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("category_retry"),
+                        ) { Text(stringResource(R.string.retry)) }
+                    }
+                    else -> {
+                        val candidates = filterCategoryCandidates(categories, categoryName)
+                        if (categoryResolution !is CategoryInputResolution.Existing) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                candidates.forEach { candidate ->
+                                    CategoryCandidateRow(
+                                        category = candidate,
+                                        onClick = {
+                                            categoryName = candidate.name
+                                            categoryError = null
+                                            saveError = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        when (val resolution = categoryResolution) {
+                            is CategoryInputResolution.Existing -> SelectedCategoryColor(resolution.category)
+                            is CategoryInputResolution.New -> Unit
+                            CategoryInputResolution.None -> Unit
                         }
                     }
                 }
@@ -1081,6 +1239,52 @@ internal fun EditScreen(
             }
         }
     }
+}
+
+@Composable
+private fun CategoryCandidateRow(category: Category, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag("category_candidate_${category.id}")
+            .semantics { contentDescription = "${category.name}、${category.color}" }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        CategoryColorSwatch(category.color)
+        Text(category.name, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun SelectedCategoryColor(category: Category) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("selected_category_color")
+            .semantics { contentDescription = "選択中のカテゴリ、${category.name}、${category.color}。色はカテゴリ画面で変更できます" },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        CategoryColorSwatch(category.color)
+        Text(category.name, modifier = Modifier.weight(1f))
+        Text(stringResource(R.string.category_color_read_only), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun CategoryColorSwatch(hex: String) {
+    Box(
+        Modifier
+            .sizeIn(minWidth = 24.dp, minHeight = 24.dp)
+            .background(Color(android.graphics.Color.parseColor(hex)), androidx.compose.foundation.shape.CircleShape)
+            .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
+            .clearAndSetSemantics { },
+    )
 }
 
 @Composable

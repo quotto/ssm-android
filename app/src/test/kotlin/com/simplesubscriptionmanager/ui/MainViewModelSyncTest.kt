@@ -5,6 +5,8 @@ import com.simplesubscriptionmanager.data.PreferencesRepository
 import com.simplesubscriptionmanager.data.SubscriptionDao
 import com.simplesubscriptionmanager.data.SubscriptionEntity
 import com.simplesubscriptionmanager.data.SubscriptionRepository
+import com.simplesubscriptionmanager.data.SubscriptionWithCategory
+import com.simplesubscriptionmanager.data.CategoryEntity
 import com.simplesubscriptionmanager.sync.PresetSyncOutcome
 import com.simplesubscriptionmanager.sync.PresetSyncRunner
 import kotlinx.coroutines.Dispatchers
@@ -84,11 +86,12 @@ class MainViewModelSyncTest {
     }
 
     private open class EmptySubscriptionDao : SubscriptionDao {
-        override fun observeAll(): Flow<List<SubscriptionEntity>> = flowOf(emptyList())
+        override fun observeAll(): Flow<List<SubscriptionWithCategory>> = flowOf(emptyList())
         override suspend fun findById(id: String): SubscriptionEntity? = null
-        override fun observeCategories(): Flow<List<String>> = flowOf(emptyList())
+        override suspend fun findCategoryByName(name: String): CategoryEntity? = null
+        override suspend fun insertCategory(category: CategoryEntity) = Unit
         override suspend fun insert(subscription: SubscriptionEntity) = Unit
-        override suspend fun update(subscription: SubscriptionEntity) = Unit
+        override suspend fun update(subscription: SubscriptionEntity): Int = 1
         override suspend fun delete(subscription: SubscriptionEntity) = Unit
     }
 

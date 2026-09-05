@@ -72,7 +72,7 @@ class PresetSearchScreenTest {
                         existing = null,
                         categories = emptyList(),
                         presetSelection = selection.value,
-                        onSave = { Result.success(Unit) },
+                        onSave = { _, _ -> Result.success(Unit) },
                         onSaveSuccess = { selection.value = null },
                         onPreset = {},
                         onBack = {},

@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.simplesubscriptionmanager.data.PreferencesRepository
+import com.simplesubscriptionmanager.data.CategoryRepository
 import com.simplesubscriptionmanager.data.PresetEntity
 import com.simplesubscriptionmanager.data.PresetReader
 import com.simplesubscriptionmanager.data.SubscriptionRepository
 import com.simplesubscriptionmanager.domain.Subscription
+import com.simplesubscriptionmanager.domain.Category
 import com.simplesubscriptionmanager.domain.totalAnnualYenDisplayResult
 import com.simplesubscriptionmanager.domain.totalMonthlyYenDisplayResult
 import com.simplesubscriptionmanager.domain.TotalYen
@@ -18,12 +20,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 data class MainUiState(
     val subscriptions: List<Subscription> = emptyList(),
-    val categories: List<String> = emptyList(),
+    val categories: List<Category> = emptyList(),
+    val categoriesLoaded: Boolean = false,
+    val categoryLoadError: Boolean = false,
     val presets: List<PresetEntity> = emptyList(),
     val subscriptionsLoaded: Boolean = false,
     val presetsLoaded: Boolean = false,
@@ -39,18 +47,33 @@ class MainViewModel(
     private val preferencesRepository: PreferencesRepository,
     private val presetSynchronizer: PresetSyncRunner? = null,
     private val presetReader: PresetReader? = null,
+    private val categoryRepository: CategoryRepository? = null,
 ) : ViewModel() {
     private val presetSyncError = MutableStateFlow(false)
+    private val categoryReloadRequests = MutableStateFlow(0)
+
+    private data class CategoryCollectionState(
+        val categories: List<Category> = emptyList(),
+        val loaded: Boolean = false,
+        val error: Boolean = false,
+    )
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val categoryState = categoryReloadRequests.flatMapLatest {
+        categoryRepository?.categories
+            ?.map { CategoryCollectionState(categories = it, loaded = true) }
+            ?.onStart { emit(CategoryCollectionState()) }
+            ?.catch { emit(CategoryCollectionState(loaded = true, error = true)) }
+            ?: flowOf(CategoryCollectionState(loaded = true))
+    }
 
     private val baseState: StateFlow<MainUiState> = combine(
         subscriptionsRepository.subscriptions,
-        subscriptionsRepository.categories,
         preferencesRepository.exchangeRate,
         presetSyncError,
-    ) { subscriptions, categories, exchangeRate, syncError ->
+    ) { subscriptions, exchangeRate, syncError ->
         MainUiState(
             subscriptions = subscriptions,
-            categories = categories,
             subscriptionsLoaded = true,
             exchangeRate = exchangeRate,
             exchangeRateLoaded = true,
@@ -64,7 +87,16 @@ class MainViewModel(
     val uiState: StateFlow<MainUiState> = combine(
         baseState,
         presetReader?.presets ?: flowOf(emptyList()),
-    ) { state, presets -> state.copy(presets = presets, presetsLoaded = true) }
+        categoryState,
+    ) { state, presets, categories ->
+        state.copy(
+            presets = presets,
+            presetsLoaded = true,
+            categories = categories.categories,
+            categoriesLoaded = categories.loaded,
+            categoryLoadError = categories.error,
+        )
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())
 
     init {
@@ -77,6 +109,32 @@ class MainViewModel(
 
     suspend fun save(subscription: Subscription): Result<Unit> =
         if (subscription.id.isBlank()) subscriptionsRepository.add(subscription) else subscriptionsRepository.update(subscription)
+
+    suspend fun saveWithCategory(subscription: Subscription, category: Category?): Result<Unit> =
+        if (subscription.id.isBlank()) {
+            subscriptionsRepository.addWithCategory(subscription, category)
+        } else {
+            subscriptionsRepository.updateWithCategory(subscription, category)
+        }
+
+    suspend fun saveCategory(category: Category): Result<Unit> {
+        val repository = categoryRepository
+            ?: return Result.failure(IllegalStateException("カテゴリを保存できません"))
+        return if (category.id.isBlank()) {
+            repository.add(category).fold(
+                onSuccess = { Result.success(Unit) },
+                onFailure = { Result.failure(it) },
+            )
+        } else {
+            repository.update(category)
+        }
+    }
+
+    suspend fun deleteCategory(category: Category): Result<Unit> {
+        val repository = categoryRepository
+            ?: return Result.failure(IllegalStateException("カテゴリを削除できません"))
+        return repository.delete(category)
+    }
 
     suspend fun delete(subscription: Subscription): Result<Unit> = try {
         subscriptionsRepository.delete(subscription)
@@ -97,15 +155,26 @@ class MainViewModel(
         presetSyncError.value = false
     }
 
+    fun retryCategories() {
+        categoryReloadRequests.value += 1
+    }
+
     companion object {
         fun factory(
             subscriptionsRepository: SubscriptionRepository,
             preferencesRepository: PreferencesRepository,
             presetSynchronizer: PresetSyncRunner? = null,
             presetReader: PresetReader? = null,
+            categoryRepository: CategoryRepository? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = MainViewModel(subscriptionsRepository, preferencesRepository, presetSynchronizer, presetReader) as T
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = MainViewModel(
+                subscriptionsRepository,
+                preferencesRepository,
+                presetSynchronizer,
+                presetReader,
+                categoryRepository,
+            ) as T
         }
     }
 }

@@ -27,11 +27,13 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.simplesubscriptionmanager.data.AppDatabase
 import com.simplesubscriptionmanager.data.toEntity
+import com.simplesubscriptionmanager.data.CategoryEntity
 import com.simplesubscriptionmanager.domain.BillingCycle
 import com.simplesubscriptionmanager.domain.Currency
 import com.simplesubscriptionmanager.domain.Subscription
 import com.simplesubscriptionmanager.domain.TotalYen
 import kotlinx.coroutines.runBlocking
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,6 +50,16 @@ class UiUxDesignTest {
         AppDatabase.getInstance(ApplicationProvider.getApplicationContext<Context>())
             .openHelper.writableDatabase.execSQL("DELETE FROM subscriptions")
         composeRule.waitForIdle()
+    }
+
+    private fun insert(subscription: Subscription) = runBlocking {
+        val database = AppDatabase.getInstance(ApplicationProvider.getApplicationContext<Context>())
+        val categoryId = subscription.categoryName?.let { name ->
+            database.categoryDao().findByName(name)?.id ?: UUID.nameUUIDFromBytes(name.toByteArray()).toString().also { id ->
+                database.categoryDao().insert(CategoryEntity(id, name, "#42A5F5"))
+            }
+        }
+        database.subscriptionDao().insert(subscription.copy(categoryId = categoryId).toEntity(now = 1_000, createdAt = 1_000))
     }
 
     @Test
@@ -147,11 +159,7 @@ class UiUxDesignTest {
     @Test
     fun subscriptionAmountIsReadableAndRowFocusOrderIsExplicit() {
         val id = "550e8400-e29b-41d4-a716-446655440210"
-        runBlocking {
-            AppDatabase.getInstance(ApplicationProvider.getApplicationContext<Context>())
-                .subscriptionDao()
-                .insert(Subscription("読み上げサービス", BillingCycle.MONTHLY, 1200, Currency.JPY, categoryName = "動画", id = id).toEntity(now = 1_000, createdAt = 1_000))
-        }
+        insert(Subscription("読み上げサービス", BillingCycle.MONTHLY, 1200, Currency.JPY, categoryName = "動画", id = id))
         composeRule.onNodeWithTag("tab_list").performClick()
         val row = composeRule.onNodeWithTag("subscription_card_$id")
         val semantics = row.fetchSemanticsNode().config
@@ -199,7 +207,7 @@ class UiUxDesignTest {
                     existing = null,
                     categories = emptyList(),
                     presetSelection = null,
-                    onSave = { Result.success(Unit) },
+                    onSave = { _, _ -> Result.success(Unit) },
                     onSaveSuccess = {},
                     onPreset = {},
                     onBack = {},
@@ -272,11 +280,7 @@ class UiUxDesignTest {
     fun longServiceNameIsEllipsizedVisuallyButRetainedForTalkBack() {
         val id = "550e8400-e29b-41d4-a716-446655440211"
         val fullName = "非常に長いサービス名称".repeat(8)
-        runBlocking {
-            AppDatabase.getInstance(ApplicationProvider.getApplicationContext<Context>())
-                .subscriptionDao()
-                .insert(Subscription(fullName, BillingCycle.MONTHLY, 100, Currency.JPY, id = id).toEntity(now = 1_000, createdAt = 1_000))
-        }
+        insert(Subscription(fullName, BillingCycle.MONTHLY, 100, Currency.JPY, id = id))
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("subscription_card_$id").fetchSemanticsNodes().isNotEmpty()
@@ -289,11 +293,7 @@ class UiUxDesignTest {
     fun longCategoryKeepsAmountVisibleAsThePrimaryValue() {
         val id = "550e8400-e29b-41d4-a716-446655440212"
         val longCategory = "カテゴリ".repeat(25)
-        runBlocking {
-            AppDatabase.getInstance(ApplicationProvider.getApplicationContext<Context>())
-                .subscriptionDao()
-                .insert(Subscription("長カテゴリサービス", BillingCycle.MONTHLY, 1000, Currency.JPY, categoryName = longCategory, id = id).toEntity(now = 1_000, createdAt = 1_000))
-        }
+        insert(Subscription("長カテゴリサービス", BillingCycle.MONTHLY, 1000, Currency.JPY, categoryName = longCategory, id = id))
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("subscription_card_$id").fetchSemanticsNodes().isNotEmpty()

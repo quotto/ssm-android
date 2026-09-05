@@ -2,7 +2,9 @@
 
 ## 1. 保存方針
 
-対象要件はAR-DATA-001〜005、AR-SET-001〜004、AR-SYNC-001〜009、AR-NFR-001〜005およびAR-NFR-009である。
+対象要件はAR-DATA-001〜008、AR-CAT-001〜006、AR-SET-001〜004、AR-SYNC-001〜009、AR-NFR-001〜005およびAR-NFR-009である。
+
+リリース前の新規インストールだけを対象とし、旧スキーマからのMigrationおよび既存DB破棄処理は定義しない。
 
 アプリ固有の永続データは端末内部ストレージだけに保存する。Roomが管理するSQLiteデータベースとPreferences DataStoreを使用し、共有ストレージ、外部ファイル、クラウド同期およびアプリ独自のログファイルは使用しない。Android Auto Backupおよび端末間転送を無効化する。
 
@@ -12,7 +14,7 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 
 | 保存先 | 論理名 | 内容 | 更新単位 |
 | --- | --- | --- | --- |
-| Room SQLite | `subscription_manager.db` | 登録データ、取得済みプリセット、保存済みプリセット版 | トランザクション |
+| Room SQLite | `subscription_manager.db` | 登録データ、カテゴリマスター、取得済みプリセット、保存済みプリセット版 | トランザクション |
 | Preferences DataStore | `app_preferences` | 換算レート、最終バージョン確認日 | キー単位の原子的更新 |
 
 すべての金額はSQLiteのINTEGER（Kotlin `Long`）で保存する。浮動小数点型は使用しない。日付・時刻はUTC Unixミリ秒、日付判定用の日付文字列は端末現地時刻のISO 8601形式（`yyyy-MM-dd`）を使用する。
@@ -30,14 +32,24 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 | `billing_cycle` | TEXT | 不可 | `MONTHLY` / `ANNUAL` | 入力費用の支払周期。 |
 | `amount` | INTEGER | 不可 | 0以上100,000,000以下 | 支払周期に対応する費用。無料の場合は0。 |
 | `currency` | TEXT | 不可 | `JPY` / `USD` | 費用の通貨。 |
-| `category_name` | TEXT | 可 | 1〜100文字、制御文字なし | 末尾空白を削除済み。未入力はNULL。プリセットのカテゴリと独立して扱う。 |
+| `category_id` | TEXT | 可 | FK → `categories.id`、ON DELETE SET NULL | 未入力はNULL（カテゴリなし）。プリセットのカテゴリと独立して扱う。 |
 | `status` | TEXT | 不可 | `ACTIVE` / `INACTIVE` | 利用状況。 |
 | `created_at` | INTEGER | 不可 | UTC Unixミリ秒 | 新規登録日時。 |
 | `updated_at` | INTEGER | 不可 | UTC Unixミリ秒 | 最終更新日時。 |
 
-インデックスは `status`、および `service_name` に作成する。カテゴリ候補は `category_name IS NOT NULL` の値を重複なく取得し、表示順は文字列昇順とする。
+インデックスは `status`、`service_name`、`category_id` に作成する。一覧取得時はcategoriesをLEFT JOINし、名称・カラー変更を登録データの再書込みなしで反映する。
 
-### 3.2 presets
+### 3.2 categories
+
+| 列名 | 型 | NULL | 制約 | 説明 |
+| --- | --- | --- | --- | --- |
+| `id` | TEXT | 不可 | PK | UUID文字列。アプリ内で生成する。 |
+| `name` | TEXT | 不可 | UNIQUE、1〜100文字、制御文字なし | 既存の名前検証後の値。完全一致で重複を禁止する。 |
+| `color` | TEXT | 不可 | 固定パレットの`#RRGGBB` | 大文字で保存する。カラー重複は許容する。 |
+
+新規DB作成時に「動画配信 / #EF5350」と「AIアシスタント / #9CCC65」を一度だけ投入する。
+
+### 3.3 presets
 
 サーバーから取得したプリセットの現在スナップショットを保持する。サーバーのレスポンス項目をそのまま保存し、登録データの外部キーにはしない。
 
@@ -54,7 +66,7 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 
 主キーは `(service_id, plan_id)` とする。検索用に `service_name`、`plan_name`、`category` のインデックスを作成する。APIレスポンス検証時に、月額・年額の少なくとも一方がNULL以外であることを確認する。
 
-### 3.3 preset_sync_state
+### 3.4 preset_sync_state
 
 保存済みプリセットのスナップショット版を保持する単一行の表である。
 
@@ -78,7 +90,7 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 
 ### 5.1 登録データ
 
-新規登録時はUUIDと作成・更新日時を設定して `subscriptions` に追加する。変更時は対象IDの入力可能項目と `updated_at` だけを更新する。削除確認で「削除」を選んだ場合は対象IDの行を削除する。削除は復元しない。
+新規登録時はUUIDと作成・更新日時を設定して `subscriptions` に追加する。未登録カテゴリ名がある場合はカテゴリ作成とsubscription追加を同一トランザクションで行う。変更時は対象IDの入力可能項目と `updated_at` だけを更新する。カテゴリ削除は外部キーのON DELETE SET NULLにより登録データを「カテゴリなし」とし、登録データ自体を保持する。
 
 保存前に、必須性、列挙値、文字数、制御文字、末尾空白の削除および金額の0以上100,000,000以下の整数を検証する。不正な入力はDBへ書き込まない。
 
