@@ -13,7 +13,6 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -68,7 +67,7 @@ class ReleaseGateE2ETest {
         composeRule.onNodeWithTag("amount").performTextInput("120")
         composeRule.onNodeWithTag("category_name").performTextInput("エンタメ")
         hideSoftwareKeyboard()
-        composeRule.onNodeWithTag("save_subscription").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_subscription").performClick()
 
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty()

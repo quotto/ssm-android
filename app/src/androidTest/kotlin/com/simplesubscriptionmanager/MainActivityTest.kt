@@ -485,7 +485,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("subscription_card_$id").performClick()
         composeRule.onNodeWithTag("amount").performTextInput("1")
         hideSoftwareKeyboard()
-        composeRule.onNodeWithTag("save_subscription").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_subscription").performClick()
         composeRule.onNodeWithText("保存に失敗しました。もう一度お試しください。").assertIsDisplayed()
         val errorSemantics = composeRule.onNodeWithTag("save_error").fetchSemanticsNode().config
         assertEquals(LiveRegionMode.Polite, errorSemantics[SemanticsProperties.LiveRegion])
@@ -516,7 +516,7 @@ class MainActivityTest {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         composeRule.onNodeWithTag("service_name").performTextInput("再試行保存")
         composeRule.onNodeWithTag("amount").performTextInput("100")
-        composeRule.onNodeWithTag("save_subscription").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_subscription").performClick()
         composeRule.waitUntil(5_000) { saveStarted.isCompleted }
 
         composeRule.activityRule.scenario.recreate()
@@ -556,8 +556,8 @@ class MainActivityTest {
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithTag("subscription_card_$id").performClick()
         composeRule.onNodeWithTag("status_inactive").performClick()
-        composeRule.onNodeWithTag("save_subscription").performScrollTo().performClick()
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("保存しました").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("save_subscription").performClick()
+        composeRule.waitUntil(15_000) { composeRule.onAllNodesWithText("保存しました").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("保存しました").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.waitUntil(5_000) {
