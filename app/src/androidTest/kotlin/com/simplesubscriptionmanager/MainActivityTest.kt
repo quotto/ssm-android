@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performScrollTo
@@ -555,7 +556,7 @@ class MainActivityTest {
         insert(Subscription("状態変更対象", BillingCycle.MONTHLY, 200, Currency.JPY, id = id))
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithTag("subscription_card_$id").performClick()
-        composeRule.onNodeWithTag("status_inactive").performClick()
+        composeRule.onNodeWithTag("status_inactive").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithTag("status_inactive").assertIsSelected()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("save_subscription").performClick()

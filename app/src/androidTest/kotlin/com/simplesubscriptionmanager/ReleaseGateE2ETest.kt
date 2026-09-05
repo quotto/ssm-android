@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import com.simplesubscriptionmanager.data.AppDatabase
@@ -78,7 +79,7 @@ class ReleaseGateE2ETest {
         composeRule.onNodeWithText("E2Eサービス").assertIsDisplayed()
         composeRule.onNodeWithText("120円/月").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("search_service").performTextInput("E2E")
+        composeRule.onNodeWithTag("search_service").performTextReplacement("E2E")
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("E2Eサービス").fetchSemanticsNodes().isNotEmpty()
         }
