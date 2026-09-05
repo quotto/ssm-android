@@ -491,7 +491,7 @@ class MainActivityTest {
         assertEquals(LiveRegionMode.Polite, errorSemantics[SemanticsProperties.LiveRegion])
         assertTrue(errorSemantics.contains(SemanticsProperties.Error))
         composeRule.onAllNodesWithText("SQLite internal detail").assertCountEquals(0)
-        composeRule.onNodeWithText("変更保存失敗").assertIsDisplayed()
+        composeRule.onNodeWithTag("service_name").assertTextContains("変更保存失敗")
     }
 
     @Test
@@ -556,6 +556,8 @@ class MainActivityTest {
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithTag("subscription_card_$id").performClick()
         composeRule.onNodeWithTag("status_inactive").performClick()
+        composeRule.onNodeWithTag("status_inactive").assertIsSelected()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("save_subscription").performClick()
         composeRule.waitUntil(15_000) {
             composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty()

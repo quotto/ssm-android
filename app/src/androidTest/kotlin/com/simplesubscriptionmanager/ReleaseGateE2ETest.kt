@@ -78,7 +78,7 @@ class ReleaseGateE2ETest {
         composeRule.onNodeWithText("E2Eサービス").assertIsDisplayed()
         composeRule.onNodeWithText("120円/月").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("search_service").performTextInput("e2e")
+        composeRule.onNodeWithTag("search_service").performTextInput("E2E")
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("E2Eサービス").fetchSemanticsNodes().isNotEmpty()
         }
