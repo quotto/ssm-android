@@ -1,0 +1,146 @@
+package com.simplesubscriptionmanager
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.simplesubscriptionmanager.data.AppDatabase
+import com.simplesubscriptionmanager.data.CategoryRepository
+import com.simplesubscriptionmanager.data.PreferencesRepository
+import com.simplesubscriptionmanager.data.SubscriptionRepository
+import com.simplesubscriptionmanager.ui.MainViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import java.io.File
+
+/** Navigation, Room relations, edit propagation and ON DELETE SET NULL as one user flow. */
+class CategoryFeatureE2ETest {
+    @get:Rule val composeRule = createComposeRule()
+
+    private lateinit var database: AppDatabase
+    private lateinit var dataStoreScope: CoroutineScope
+    private lateinit var dataStoreFile: File
+    private lateinit var viewModel: MainViewModel
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .addCallback(AppDatabase.initialDataCallback)
+            .allowMainThreadQueries()
+            .build()
+        dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        dataStoreFile = File(context.cacheDir, "category-e2e-${System.nanoTime()}.preferences_pb")
+        val preferences = PreferencesRepository(
+            PreferenceDataStoreFactory.create(scope = dataStoreScope, produceFile = { dataStoreFile }),
+        )
+        viewModel = MainViewModel(
+            subscriptionsRepository = SubscriptionRepository(database),
+            preferencesRepository = preferences,
+            categoryRepository = CategoryRepository(database.categoryDao()),
+        )
+        composeRule.setContent {
+            SubscriptionManagerTheme {
+                SubscriptionManagerApp(viewModel = viewModel)
+            }
+        }
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+        dataStoreScope.cancel()
+        dataStoreFile.delete()
+    }
+
+    @Test
+    fun addAssignEditAndDeleteCategoryUpdatesSubscriptionCard() {
+        composeRule.onNodeWithTag("tab_category").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("動画配信").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("category_add").performClick()
+        composeRule.onNodeWithTag("category_editor_name").performTextInput("開発")
+        composeRule.onNodeWithTag("category_editor_color_#FFA726").performClick()
+        composeRule.onNodeWithTag("category_editor_save").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { runBlocking { database.categoryDao().findByName("開発") != null } }
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_add").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("開発").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("tab_list").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("list_fab").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("service_name").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("service_name").performTextInput("IDE")
+        composeRule.onNodeWithTag("amount").performTextInput("1200")
+        composeRule.onNodeWithTag("category_name").performTextInput("開")
+        val assignedCategoryId = runBlocking { database.categoryDao().findByName("開発")!!.id }
+        composeRule.onNodeWithTag("category_candidate_$assignedCategoryId").performClick()
+        composeRule.onNodeWithTag("save_subscription").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { subscriptionCount() == 1 }
+        val subscriptionCount = database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM subscriptions").use { cursor ->
+            check(cursor.moveToFirst()); cursor.getInt(0)
+        }
+        assertEquals(1, subscriptionCount)
+        composeRule.onNodeWithText("IDE").assertIsDisplayed()
+        assertCardCategoryColor("#FFA726")
+
+        composeRule.onNodeWithTag("tab_category").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_add").fetchSemanticsNodes().isNotEmpty() }
+        val categoryId = runBlocking { database.categoryDao().findByName("開発")!!.id }
+        composeRule.onNodeWithTag("category_edit_$categoryId").performClick()
+        composeRule.onNodeWithTag("category_editor_name").performTextReplacement("開発ツール")
+        composeRule.onNodeWithTag("category_editor_color_#5C6BC0").performClick()
+        composeRule.onNodeWithTag("category_editor_save").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { runBlocking { database.categoryDao().findByName("開発ツール") != null } }
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("開発ツール").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("開発ツール").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("tab_list").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("開発ツール").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("開発ツール").assertIsDisplayed()
+        assertCardCategoryColor("#5C6BC0")
+
+        composeRule.onNodeWithTag("tab_category").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_add").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("開発ツール").performTouchInput { swipeRight() }
+        composeRule.onNodeWithText("削除").performClick()
+        composeRule.onNodeWithTag("tab_list").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("カテゴリなし").assertDoesNotExist()
+        assertCardCategoryColor("none")
+    }
+
+    private fun assertCardCategoryColor(expected: String) {
+        val subscriptionId = database.openHelper.readableDatabase
+            .query("SELECT id FROM subscriptions LIMIT 1")
+            .use { cursor -> check(cursor.moveToFirst()); cursor.getString(0) }
+        val configuration = composeRule.onNodeWithTag("subscription_card_$subscriptionId").fetchSemanticsNode().config
+        assertEquals(expected, configuration[UiDesignSemantics.CategoryColorHex])
+    }
+
+    private fun subscriptionCount(): Int = database.openHelper.readableDatabase
+        .query("SELECT COUNT(*) FROM subscriptions")
+        .use { cursor -> check(cursor.moveToFirst()); cursor.getInt(0) }
+}

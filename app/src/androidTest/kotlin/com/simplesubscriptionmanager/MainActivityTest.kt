@@ -38,6 +38,7 @@ import android.content.Context
 import com.simplesubscriptionmanager.data.AppDatabase
 import com.simplesubscriptionmanager.data.PreferencesRepository
 import com.simplesubscriptionmanager.data.SubscriptionRepository
+import com.simplesubscriptionmanager.data.CategoryEntity
 import com.simplesubscriptionmanager.data.toEntity
 import com.simplesubscriptionmanager.domain.BillingCycle
 import com.simplesubscriptionmanager.domain.Currency
@@ -46,6 +47,7 @@ import com.simplesubscriptionmanager.domain.Subscription
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.UUID
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -71,7 +73,12 @@ class MainActivityTest {
     }
 
     private fun insert(subscription: Subscription) = runBlocking {
-        database.subscriptionDao().insert(subscription.toEntity(now = 1_000, createdAt = 1_000))
+        val categoryId = subscription.categoryName?.let { name ->
+            database.categoryDao().findByName(name)?.id ?: UUID.nameUUIDFromBytes(name.toByteArray()).toString().also { id ->
+                database.categoryDao().insert(CategoryEntity(id, name, "#42A5F5"))
+            }
+        }
+        database.subscriptionDao().insert(subscription.copy(categoryId = categoryId).toEntity(now = 1_000, createdAt = 1_000))
     }
 
     private fun hideSoftwareKeyboard() {
@@ -88,7 +95,11 @@ class MainActivityTest {
         composeRule.onNodeWithTag("list_heading").assertTextEquals("一覧")
         composeRule.onNodeWithTag("tab_list").assertIsSelected()
         composeRule.onNodeWithTag("tab_summary").assertIsNotSelected()
+        composeRule.onNodeWithTag("tab_category").assertIsNotSelected()
         composeRule.onNodeWithTag("tab_settings").assertIsNotSelected()
+        composeRule.onNodeWithTag("tab_category").performClick()
+        composeRule.onNodeWithText("カテゴリ").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_category").assertIsSelected()
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.onNodeWithTag("settings_heading").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_settings").assertIsSelected()

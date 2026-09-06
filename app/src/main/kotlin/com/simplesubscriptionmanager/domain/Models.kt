@@ -18,6 +18,8 @@ data class Subscription(
     val amount: Long,
     val currency: Currency,
     val categoryName: String? = null,
+    val categoryId: String? = null,
+    val categoryColor: String? = null,
     val status: Status = Status.ACTIVE,
     val id: String = "",
 )

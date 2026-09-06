@@ -1,6 +1,7 @@
 package com.simplesubscriptionmanager.data
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.simplesubscriptionmanager.domain.Subscription
@@ -13,7 +14,15 @@ private val UUID_PATTERN = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[
 
 @Entity(
     tableName = "subscriptions",
-    indices = [Index("status"), Index("service_name")],
+    foreignKeys = [
+        ForeignKey(
+            entity = CategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["category_id"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
+    ],
+    indices = [Index("status"), Index("service_name"), Index("category_id")],
 )
 data class SubscriptionEntity(
     @PrimaryKey val id: String,
@@ -21,13 +30,44 @@ data class SubscriptionEntity(
     val billing_cycle: String,
     val amount: Long,
     val currency: String,
-    val category_name: String?,
+    val category_id: String?,
     val status: String,
     val created_at: Long,
     val updated_at: Long,
 )
 
-fun SubscriptionEntity.toDomain(): Result<Subscription> {
+data class SubscriptionWithCategory(
+    val id: String,
+    val service_name: String,
+    val billing_cycle: String,
+    val amount: Long,
+    val currency: String,
+    val category_id: String?,
+    val status: String,
+    val created_at: Long,
+    val updated_at: Long,
+    val category_name: String?,
+    val category_color: String?,
+)
+
+fun SubscriptionEntity.toDomain(
+    categoryName: String? = null,
+    categoryColor: String? = null,
+): Result<Subscription> = SubscriptionWithCategory(
+    id = id,
+    service_name = service_name,
+    billing_cycle = billing_cycle,
+    amount = amount,
+    currency = currency,
+    category_id = category_id,
+    status = status,
+    created_at = created_at,
+    updated_at = updated_at,
+    category_name = categoryName,
+    category_color = categoryColor,
+).toDomain()
+
+fun SubscriptionWithCategory.toDomain(): Result<Subscription> {
     if (!id.matches(UUID_PATTERN)) {
         return Result.failure(IllegalArgumentException("IDがUUID形式ではありません"))
     }
@@ -42,6 +82,8 @@ fun SubscriptionEntity.toDomain(): Result<Subscription> {
             amount = amount,
             currency = currency,
             categoryName = category_name,
+            categoryId = category_id,
+            categoryColor = category_color,
             status = status,
         ),
     )
@@ -57,7 +99,7 @@ fun Subscription.toEntity(
         billing_cycle = validated.billingCycle.name,
         amount = validated.amount,
         currency = validated.currency.name,
-        category_name = validated.categoryName,
+        category_id = validated.categoryId,
         status = validated.status.name,
         created_at = createdAt,
         updated_at = now,
