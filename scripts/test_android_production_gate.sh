@@ -54,8 +54,10 @@ assert_contains "$WORKFLOW" 'parsed.password is not None'
 assert_contains "$WORKFLOW" 'pixelApi31ProductionDebugAndroidTest'
 assert_contains "$WORKFLOW" 'pixelApi36ProductionDebugAndroidTest'
 assert_contains "$WORKFLOW" 'swiftshader_indirect'
-assert_contains "$WORKFLOW" 'pixelApi31ProductionDebugAndroidTest.*--info'
-assert_contains "$WORKFLOW" 'pixelApi36ProductionDebugAndroidTest.*--info'
+assert_contains "$WORKFLOW" 'production-ui-tests:'
+assert_contains "$WORKFLOW" 'fail-fast: false'
+assert_contains "$WORKFLOW" 'matrix.gradle-task.*--info'
+assert_contains "$WORKFLOW" 'production-release:'
 assert_contains "$WORKFLOW" 'bundleProductionRelease'
 assert_contains "$WORKFLOW" 'retention-days: 14'
 assert_contains "$WORKFLOW" 'if: failure\(\)'
@@ -71,23 +73,23 @@ assert_contains "$GRADLE" 'productionGate'
 assert_contains "$ROOT/buildSrc/src/main/kotlin/BuildConfiguration.kt" 'uri.userInfo == null'
 
 secret_env_count="$(grep -c 'PRODUCTION_GOOGLE_SERVICES_JSON_BASE64:.*secrets\.' "$WORKFLOW")"
-test "$secret_env_count" = "1"
-restore_line="$(grep -n 'Restore production Firebase configuration' "$WORKFLOW" | cut -d: -f1)"
-secret_line="$(grep -n 'PRODUCTION_GOOGLE_SERVICES_JSON_BASE64:.*secrets\.' "$WORKFLOW" | cut -d: -f1)"
+test "$secret_env_count" = "3"
+restore_line="$(grep -n 'Restore production Firebase configuration' "$WORKFLOW" | head -n 1 | cut -d: -f1)"
+secret_line="$(grep -n 'PRODUCTION_GOOGLE_SERVICES_JSON_BASE64:.*secrets\.' "$WORKFLOW" | head -n 1 | cut -d: -f1)"
 test "$secret_line" -gt "$restore_line"
 
-android_setup_line="$(grep -n 'android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699' "$WORKFLOW" | cut -d: -f1)"
+android_setup_line="$(grep -n 'android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699' "$WORKFLOW" | head -n 1 | cut -d: -f1)"
 sdkmanager_line="$(grep -n 'yes | sdkmanager --licenses' "$WORKFLOW" | cut -d: -f1)"
 test "$android_setup_line" -lt "$sdkmanager_line"
 
-disk_cleanup_line="$(grep -n 'Free disk space for Gradle Managed Devices' "$WORKFLOW" | cut -d: -f1)"
+disk_cleanup_line="$(grep -n 'Free disk space for Gradle Managed Devices' "$WORKFLOW" | head -n 1 | cut -d: -f1)"
 disk_check_line="$(grep -n 'minimum_available_kib=18874368' "$WORKFLOW" | cut -d: -f1)"
 test "$android_setup_line" -lt "$disk_cleanup_line"
 test "$disk_cleanup_line" -lt "$sdkmanager_line"
 test "$sdkmanager_line" -lt "$disk_check_line"
 
 kvm_check_line="$(grep -n 'test -c /dev/kvm' "$WORKFLOW" | cut -d: -f1)"
-first_gmd_line="$(grep -n 'pixelApi31ProductionDebugAndroidTest' "$WORKFLOW" | cut -d: -f1)"
+first_gmd_line="$(grep -n 'matrix.gradle-task.*--info' "$WORKFLOW" | cut -d: -f1)"
 test "$kvm_check_line" -lt "$first_gmd_line"
 
 if grep -ERq 'uses: [^[:space:]]+@v[0-9]+' "$ROOT/.github/workflows"; then

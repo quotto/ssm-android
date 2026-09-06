@@ -58,12 +58,11 @@ Secrets は必要な step の `env` または Action 入力にだけ渡します
 
 ## CI 実行とローカル実行
 
-CI の production 品質ゲートは workflow 内で次の順序を実行します。
+CI の production 品質ゲートは workflow 内で次の構成を実行します。
 
 1. Firebase/API/version の設定を検証する。
-2. production unit test と lint を実行する。
-3. software rendering の Pixel API 31、API 36 GMD UI テストを順番に実行する。
-4. 両端末成功後だけ署名済み production AAB、metadata、SHA-256 を作成し、14日保存する。
+2. production unit test と lint、および software rendering の Pixel API 31、API 36 GMD UI テストを別runnerで並列実行する。
+3. unit/lintと両端末がすべて成功した後だけ署名済み production AAB、metadata、SHA-256 を作成し、14日保存する。
 
 ローカルでは、設定ファイルを別途配置した上で staging の通常検証を実行します。
 
@@ -116,7 +115,7 @@ adb -s <起動済み端末のシリアル> install -r app/build/outputs/apk/stag
 ### Production 品質ゲート
 
 1. main へ変更を push します。手動実行する場合も main の ref から起動します。
-2. production Environment の保護承認後、設定検証、unit/lint、API 31/36 GMD の順に完了することを確認します。
+2. production Environment の保護承認後、設定検証に続いてunit/lintとAPI 31/36 GMDが並列実行され、すべて完了することを確認します。
 3. 成果物の metadata と SHA-256 を run に紐付けて保存します。失敗時は14日保存された診断 artifact と最初の失敗 step を確認します。
 
 ### Play 内部テスト手動配布
