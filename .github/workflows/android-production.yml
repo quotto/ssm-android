@@ -316,7 +316,10 @@ jobs:
           set -euo pipefail
           aab="$(find app/build/outputs/bundle/productionRelease -maxdepth 1 -type f -name '*.aab' -print -quit)"
           test -n "$aab"
-          jarsigner -verify -strict "$aab" > /dev/null
+          # Upload-key certificates are commonly self-signed. Verify the archive
+          # signature itself without treating an untrusted certificate chain as
+          # corruption; Play performs its own upload/app-signing validation.
+          jarsigner -verify "$aab" > /dev/null
           mkdir -p artifact
           cp -- "$aab" artifact/production-release.aab
           sha256sum artifact/production-release.aab | awk '{print $1}' > artifact/production-release.aab.sha256

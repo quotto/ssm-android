@@ -131,6 +131,7 @@ adb -s <起動済み端末のシリアル> install -r app/build/outputs/apk/stag
 - workflow は `cancel-in-progress: false` です。実行中の品質ゲートまたは配布を重複起動せず、終了後に失敗原因を確認してから再実行します。
 - URL または UI テスト設定が未設定の場合は、production Environment の Variables と保護設定を確認します。値をログへ貼り付けません。
 - UI テストが遅延する場合は、GMD の起動、容量、system image、ソフトウェア描画指定を確認し、失敗 artifact を14日以内に保存します。
+- production AAB はアーカイブ署名の整合性を検証します。アップロード鍵の自己署名証明書は信頼チェーン警告の対象ですが、署名破損とは扱いません。証明書の有効期限とPlay Console側のアップロード鍵一致は別途管理します。
 - Firebase 障害の場合は Firebase 管理者が App ID 対応、サービス状態、Secret の有効性を確認します。設定値を出力せず、復旧後に品質ゲートを再実行します。
 - Play 障害の場合は Play Console の package、internal track、サービスアカウント権限、versionCode の未配布状態を確認します。配布実績の重複検出を解除するために記録を削除・改変しません。
 - 鍵または認証情報の漏えいが疑われる場合は、直ちに利用を停止し、Firebase/Play/署名の管理者が該当 credential を失効・ローテーションし、新しい値を Environment Secrets へ登録します。漏えい値を Issue、ログ、artifact に転載せず、影響範囲を監査記録へ記載してから再実行します。
