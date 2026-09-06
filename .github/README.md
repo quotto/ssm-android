@@ -11,7 +11,7 @@
 | `android-production.yml` | `main` への push、または手動実行 | production の設定検証、unit/lint、Pixel API 31/36 の GMD UI テスト、成功後の署名済み production AAB 作成 | `contents: read`、production 環境、成功成果物と失敗診断を14日保存 |
 | `android-play-internal.yml` | `main` 上の `workflow_dispatch` のみ | 最新成功済み production 品質ゲートの run・成果物・provenance・SHA-256・AAB実体を検証し、内部テストへ配布 | `actions: read`、`contents: read`、production 環境、配布実績を90日保存、同時実行をキャンセルしない |
 
-production 品質ゲートは API 31 と API 36 の両端末が成功するまで署名・配布用成果物を作成しません。手動配布は品質ゲートの成果物を再ビルドせず、その成果物だけを検証して使用します。全ての外部 Action は完全な commit SHA で固定します。
+production 品質ゲートは通常、API 31 と API 36 の両端末が成功するまで署名・配布用成果物を作成しません。CI固有の不安定なUIテスト失敗を確認済みの場合に限り、`main` を対象とする手動実行で `allow_ui_test_failure` を明示的に有効化すると、失敗診断を保存したまま署名済み成果物の作成まで進められます。`main` への通常のpushではこの例外を使用できません。手動配布は品質ゲートの成果物を再ビルドせず、その成果物だけを検証して使用します。全ての外部 Action は完全な commit SHA で固定します。
 
 同一PRの新しい実行を優先するため `android-pr.yml` だけ `cancel-in-progress: true` とし、成果物の検証・配布を行う `android-staging-distribute.yml`、`android-production.yml`、`android-play-internal.yml` は全て `false` です。
 
@@ -62,7 +62,7 @@ CI の production 品質ゲートは workflow 内で次の構成を実行しま�
 
 1. Firebase/API/version の設定を検証する。
 2. production unit test と lint、および software rendering の Pixel API 31、API 36 GMD UI テストを別runnerで並列実行する。
-3. unit/lintと両端末がすべて成功した後だけ署名済み production AAB、metadata、SHA-256 を作成し、14日保存する。
+3. unit/lintと両端末がすべて成功した後だけ署名済み production AAB、metadata、SHA-256 を作成し、14日保存する。ただし、確認済みのCI固有UIテスト不安定性から復旧する手動実行では、明示的な例外指定によりUI失敗を許容できる。例外の有効化はmetadataに記録する。
 
 ローカルでは、設定ファイルを別途配置した上で staging の通常検証を実行します。
 
@@ -116,7 +116,8 @@ adb -s <起動済み端末のシリアル> install -r app/build/outputs/apk/stag
 
 1. main へ変更を push します。手動実行する場合も main の ref から起動します。
 2. production Environment の保護承認後、設定検証に続いてunit/lintとAPI 31/36 GMDが並列実行され、すべて完了することを確認します。
-3. 成果物の metadata と SHA-256 を run に紐付けて保存します。失敗時は14日保存された診断 artifact と最初の失敗 step を確認します。
+3. API 31/36のいずれかがCI固有の不安定性で失敗し、再実行しても解消しない場合だけ、`Android production quality gate` をmainから手動実行し、`allow_ui_test_failure` を有効にします。機能不具合、unit test、lint、設定検証の失敗には使用しません。失敗診断とrun summaryを確認し、例外使用が記録された成果物として扱います。
+4. 成果物の metadata と SHA-256 を run に紐付けて保存します。失敗時は14日保存された診断 artifact と最初の失敗 step を確認します。
 
 ### Play 内部テスト手動配布
 
