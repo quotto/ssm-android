@@ -144,7 +144,14 @@ assert any(step.get("name") == "Distribute signed staging APK" for step in stagi
 assert production["permissions"] == {"contents": "read"}
 assert "push" in production_events and "workflow_dispatch" in production_events
 assert production_events["push"]["branches"] == ["main"]
+ui_override = production_events["workflow_dispatch"]["inputs"]["allow_ui_test_failure"]
+assert ui_override["type"] == "boolean"
+assert ui_override["required"] is True
+assert ui_override["default"] is False
 assert production["jobs"]["production-quality-gate"]["environment"]["name"] == "production"
+ui_job = production["jobs"]["production-ui-tests"]
+assert "github.event_name == 'workflow_dispatch'" in ui_job["continue-on-error"]
+assert "inputs.allow_ui_test_failure" in ui_job["continue-on-error"]
 assert play["permissions"] == {"actions": "read", "contents": "read"}
 assert list(play_events) == ["workflow_dispatch"]
 assert play["jobs"]["verify-and-upload"]["environment"]["name"] == "production"
