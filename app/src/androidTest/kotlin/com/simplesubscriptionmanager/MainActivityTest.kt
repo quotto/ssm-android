@@ -639,10 +639,10 @@ class MainActivityTest {
         composeRule.activity.runOnUiThread {
             composeRule.activity.window.insetsController?.show(WindowInsets.Type.ime())
         }
+        composeRule.onNodeWithTag("service_name").performTextInput("IME操作")
         composeRule.waitUntil(10_000) {
             composeRule.activity.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
         }
-        composeRule.onNodeWithTag("service_name").performTextInput("IME操作")
         composeRule.onNodeWithTag("amount").performTextInput("100")
         fun visibleImeBottom(): Int {
             val rootInsets = composeRule.activity.window.decorView.rootWindowInsets
