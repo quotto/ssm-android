@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.RectangleShape
@@ -96,6 +98,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -117,6 +120,11 @@ import com.simplesubscriptionmanager.domain.Category
 import com.simplesubscriptionmanager.domain.DEFAULT_CATEGORY_COLOR
 import com.simplesubscriptionmanager.domain.BillingCycle
 import com.simplesubscriptionmanager.domain.Currency
+import com.simplesubscriptionmanager.domain.SummaryCategoryChartItem
+import com.simplesubscriptionmanager.domain.SummaryCategoryItem
+import com.simplesubscriptionmanager.domain.SummaryChartItem
+import com.simplesubscriptionmanager.domain.SummaryPeriod
+import com.simplesubscriptionmanager.domain.chartItems
 import com.simplesubscriptionmanager.domain.annualAmountYenExact
 import com.simplesubscriptionmanager.domain.monthlyAmountYenExact
 import com.simplesubscriptionmanager.domain.validateAmount
@@ -280,8 +288,9 @@ fun SubscriptionManagerApp(
                                 // Leaving an edit/preset route discards any in-memory preset selection.
                                 presetSelection = null
                                 navController.navigate(route) {
-                                    popUpTo(Destinations.LIST) { saveState = false }
+                                    popUpTo(Destinations.LIST) { saveState = true }
                                     launchSingleTop = true
+                                    restoreState = true
                                 }
                             },
                             icon = {
@@ -446,22 +455,77 @@ fun SubscriptionManagerApp(
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun SummaryScreen(state: com.simplesubscriptionmanager.ui.MainUiState, onAdd: () -> Unit) {
     var annual by rememberSaveable { mutableStateOf(false) }
+    var selectedCategoryKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedItemKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var rootOtherSelected by rememberSaveable { mutableStateOf(false) }
     val addDescription = stringResource(R.string.add_subscription)
-    val total = (if (annual) state.annualTotal else state.monthlyTotal).getOrNull()
-    val totalText = if (total == null) "" else if (total.isCapped) {
-        stringResource(R.string.capped_amount, total.amount.toString())
-    } else {
-        stringResource(R.string.yen_amount, formatYen(total.amount))
+    val summaryResult = if (annual) state.annualSummary else state.monthlySummary
+    val summary = summaryResult.getOrNull()
+    val uncategorizedKey = "__uncategorized__"
+    val otherKey = "__other__"
+    val selectedCategory = summary?.categories?.firstOrNull {
+        (it.categoryId ?: uncategorizedKey) == selectedCategoryKey
     }
+    val detailChartItems = selectedCategory?.chartItems().orEmpty()
+    val rootChartItems = summary?.chartItems().orEmpty()
+    val neutralColor = MaterialTheme.colorScheme.outline
+    val backgroundColor = MaterialTheme.colorScheme.background
+    val fontScale = LocalDensity.current.fontScale
     val totalLabel = stringResource(if (annual) R.string.annual_total else R.string.monthly_total)
-    val totalAccessibility = stringResource(R.string.summary_total_accessibility, totalLabel, totalText)
+    val otherLabel = stringResource(R.string.summary_other)
+    val categoryNoneLabel = stringResource(R.string.category_none)
+
+    LaunchedEffect(selectedCategoryKey, summary) {
+        if (selectedCategoryKey != null && selectedCategory == null) {
+            selectedCategoryKey = null
+            selectedItemKey = null
+        }
+    }
+    LaunchedEffect(selectedItemKey, selectedCategory) {
+        val key = selectedItemKey
+        if (key != null && key != otherKey && selectedCategory?.subscriptions?.none { it.subscription.id == key } != false) {
+            selectedItemKey = null
+        }
+    }
+    LaunchedEffect(annual, selectedCategoryKey, selectedItemKey) {
+        val selectedMovedToOther = detailChartItems.filterIsInstance<SummaryChartItem.Other>()
+            .flatMap { it.items }
+            .any { it.subscription.id == selectedItemKey }
+        if (selectedMovedToOther) selectedItemKey = otherKey
+    }
+
+    fun leaveSummaryContext() {
+        when {
+            selectedCategoryKey != null -> {
+                selectedCategoryKey = null
+                selectedItemKey = null
+            }
+            rootOtherSelected -> rootOtherSelected = false
+        }
+    }
+    BackHandler(selectedCategoryKey != null || rootOtherSelected) { leaveSummaryContext() }
+
+    val selectedDetailItem = selectedCategory?.subscriptions?.firstOrNull { it.subscription.id == selectedItemKey }
+    val selectedOther = detailChartItems.filterIsInstance<SummaryChartItem.Other>().firstOrNull()
+    val centerAmount = when {
+        selectedItemKey == otherKey -> selectedOther?.amount
+        selectedDetailItem != null -> selectedDetailItem.amount
+        selectedCategory != null -> selectedCategory.amount
+        rootOtherSelected -> rootChartItems.filterIsInstance<SummaryCategoryChartItem.Other>().firstOrNull()?.amount
+        else -> summary?.total
+    }
+    val centerTitle = when {
+        selectedItemKey == otherKey || rootOtherSelected -> otherLabel
+        selectedDetailItem != null -> selectedDetailItem.subscription.serviceName
+        else -> totalLabel
+    }
+    val totalText = centerAmount?.display?.let { total ->
+        if (total.isCapped) stringResource(R.string.capped_amount, total.amount.toString())
+        else stringResource(R.string.yen_amount, formatYen(total.amount))
+    }.orEmpty()
+    val centerAmountText = summaryCenterAmountText(totalText, annual)
+    val totalAccessibility = stringResource(R.string.summary_total_accessibility, centerTitle, totalText)
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.summary_heading), modifier = Modifier.testTag("summary_heading")) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            )
-        },
         floatingActionButton = {
             if (state.subscriptionsLoaded && state.subscriptions.isNotEmpty()) {
                 FloatingActionButton(onClick = onAdd, modifier = Modifier.testTag("summary_fab").semantics { contentDescription = addDescription }) {
@@ -476,56 +540,216 @@ internal fun SummaryScreen(state: com.simplesubscriptionmanager.ui.MainUiState, 
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
             ) {
+                Text(stringResource(R.string.summary_heading), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth().testTag("summary_heading"))
                 CircularProgressIndicator(modifier = Modifier.testTag("summary_loading"))
                 Text(stringResource(R.string.summary_loading))
             }
+        } else if (summaryResult.isFailure) {
+            Column(Modifier.fillMaxSize().padding(innerPadding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                Text(stringResource(R.string.summary_heading), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("summary_heading"))
+                Text(stringResource(R.string.summary_error), modifier = Modifier.testTag("summary_error"))
+            }
         } else {
             Column(
-                Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
+                Modifier.fillMaxSize().padding(innerPadding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
             ) {
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier.fillMaxWidth(),
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    listOf(false to R.string.monthly, true to R.string.annual).forEachIndexed { index, (isAnnual, label) ->
-                        SegmentedButton(
-                            selected = annual == isAnnual,
-                            onClick = { annual = isAnnual },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
-                            modifier = if (isAnnual) Modifier.testTag("period_switch") else Modifier.testTag("period_monthly"),
-                        ) { Text(stringResource(label)) }
+                    if (selectedCategoryKey != null) {
+                        IconButton(onClick = ::leaveSummaryContext, modifier = Modifier.testTag("summary_back")) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                        }
+                    }
+                    Text(
+                        selectedCategory?.categoryName ?: if (selectedCategory != null) categoryNoneLabel else stringResource(R.string.summary_heading),
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.testTag("summary_heading"),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val chartSlices = if (selectedCategory != null) {
+                    detailChartItems.map { item ->
+                        when (item) {
+                            is SummaryChartItem.SubscriptionItem -> DonutSlice(
+                                item.item.subscription.id,
+                                item.item.subscription.serviceName,
+                                item.amount.exactYen.toDouble(),
+                                selectedCategory.categoryColor?.let(::parseCategoryColor) ?: neutralColor,
+                                "${item.item.subscription.serviceName}、${summaryPeriodAmount(item.amount.display, annual)}、${if (item.item.subscription.billingCycle == BillingCycle.MONTHLY) stringResource(R.string.monthly) else stringResource(R.string.annual)}。${if (selectedItemKey == item.item.subscription.id) stringResource(R.string.summary_deselect_item, item.item.subscription.serviceName) else stringResource(R.string.summary_select_item, item.item.subscription.serviceName)}",
+                            )
+                            is SummaryChartItem.Other -> DonutSlice(otherKey, otherLabel, item.amount.exactYen.toDouble(), neutralColor, "${otherLabel}、${summaryPeriodAmount(item.amount.display, annual)}。${if (selectedItemKey == otherKey) stringResource(R.string.summary_deselect_item, otherLabel) else stringResource(R.string.summary_select_item, otherLabel)}")
+                        }
+                    }
+                } else {
+                    rootChartItems.map { item ->
+                        when (item) {
+                            is SummaryCategoryChartItem.CategoryItem -> DonutSlice(
+                                item.item.categoryId ?: uncategorizedKey,
+                                item.item.categoryName ?: categoryNoneLabel,
+                                item.amount.exactYen.toDouble(),
+                                item.item.categoryColor?.let(::parseCategoryColor) ?: neutralColor,
+                                "${item.item.categoryName ?: categoryNoneLabel}、${summaryPeriodAmount(item.amount.display, annual)}。${stringResource(R.string.summary_open_category, item.item.categoryName ?: categoryNoneLabel)}",
+                            )
+                            is SummaryCategoryChartItem.Other -> DonutSlice(otherKey, otherLabel, item.amount.exactYen.toDouble(), neutralColor, "${otherLabel}、${summaryPeriodAmount(item.amount.display, annual)}。${if (rootOtherSelected) stringResource(R.string.summary_deselect_item, otherLabel) else stringResource(R.string.summary_select_item, otherLabel)}")
+                        }
                     }
                 }
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = MaterialTheme.shapes.medium,
-                ) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(
-                            modifier = Modifier
-                                .testTag("summary_total_amount")
-                                .clearAndSetSemantics { contentDescription = totalAccessibility },
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(totalLabel, style = MaterialTheme.typography.titleMedium)
-                            Text(totalText, style = MaterialTheme.typography.displaySmall)
+                val chartSelectedKey = when {
+                    selectedCategory != null && selectedDetailItem?.amount?.exactYen?.signum() == 0 -> null
+                    selectedCategory != null -> selectedItemKey
+                    rootOtherSelected -> otherKey
+                    else -> null
+                }
+                SummaryDonutChart(
+                    slices = chartSlices,
+                    selectedKey = chartSelectedKey,
+                    onSliceClick = { slice ->
+                        if (selectedCategory != null) {
+                            selectedItemKey = if (selectedItemKey == slice.key) null else slice.key
+                        } else if (slice.key == otherKey) {
+                            rootOtherSelected = !rootOtherSelected
+                        } else {
+                            selectedCategoryKey = slice.key
+                            rootOtherSelected = false
                         }
-                        if (state.subscriptions.isEmpty()) {
-                            Text(stringResource(R.string.empty_subscriptions), style = MaterialTheme.typography.bodyMedium)
-                            OutlinedButton(
-                                onClick = onAdd,
-                                modifier = Modifier.testTag("empty_add_subscription").semantics { contentDescription = addDescription },
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null)
-                                Text(stringResource(R.string.first_add_subscription))
-                            }
+                    },
+                    onCenterClick = { annual = !annual },
+                    centerDescription = totalAccessibility,
+                    centerActionLabel = stringResource(R.string.toggle_period),
+                    backgroundColor = backgroundColor,
+                    diameter = if (fontScale >= 1.6f) 168.dp else 180.dp,
+                    modifier = Modifier.testTag("summary_donut"),
+                ) {
+                    Column(
+                        modifier = Modifier.clearAndSetSemantics { },
+                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                    ) {
+                        if (centerTitle != totalLabel) Text(centerTitle, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            centerAmountText,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontSize = summaryCenterAmountFontSizeSp(centerAmountText).sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Text(
+                    stringResource(R.string.summary_toggle_hint),
+                    modifier = Modifier.padding(top = 12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                if (state.subscriptions.isEmpty()) {
+                    Text(stringResource(R.string.empty_subscriptions), style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(
+                        onClick = onAdd,
+                        modifier = Modifier.testTag("empty_add_subscription").semantics { contentDescription = addDescription },
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Text(stringResource(R.string.first_add_subscription))
+                    }
+                } else if (summary?.categories?.isEmpty() == true) {
+                    Text(stringResource(R.string.summary_no_active), style = MaterialTheme.typography.bodyMedium)
+                }
+
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (selectedCategory == null) {
+                        val otherCategoryIds = rootChartItems.filterIsInstance<SummaryCategoryChartItem.Other>()
+                            .flatMap { it.items }
+                            .map { it.categoryId ?: uncategorizedKey }
+                            .toSet()
+                        summary?.categories?.forEach { category ->
+                            SummaryAmountRow(
+                                key = category.categoryId ?: uncategorizedKey,
+                                label = category.categoryName ?: categoryNoneLabel,
+                                amount = category.amount.display,
+                                annual = annual,
+                                color = category.categoryColor?.let(::parseCategoryColor) ?: neutralColor,
+                                selected = rootOtherSelected && (category.categoryId ?: uncategorizedKey) in otherCategoryIds,
+                                billingCycle = null,
+                                onClick = {
+                                    selectedCategoryKey = category.categoryId ?: uncategorizedKey
+                                    rootOtherSelected = false
+                                },
+                            )
+                        }
+                    } else {
+                        val otherSubscriptionIds = detailChartItems.filterIsInstance<SummaryChartItem.Other>()
+                            .flatMap { it.items }
+                            .map { it.subscription.id }
+                            .toSet()
+                        selectedCategory.subscriptions.forEach { item ->
+                            val key = if (item.subscription.id in otherSubscriptionIds) otherKey else item.subscription.id
+                            SummaryAmountRow(
+                                key = item.subscription.id,
+                                label = item.subscription.serviceName,
+                                amount = item.amount.display,
+                                annual = annual,
+                                color = selectedCategory.categoryColor?.let(::parseCategoryColor) ?: neutralColor,
+                                selected = selectedItemKey == key,
+                                billingCycle = item.subscription.billingCycle,
+                                onClick = { selectedItemKey = if (selectedItemKey == key) null else key },
+                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SummaryAmountRow(
+    key: String,
+    label: String,
+    amount: com.simplesubscriptionmanager.domain.TotalYen,
+    annual: Boolean,
+    color: Color,
+    selected: Boolean,
+    billingCycle: BillingCycle?,
+    onClick: () -> Unit,
+) {
+    val periodAmount = summaryPeriodAmount(amount, annual)
+    val selectionLabel = stringResource(if (selected) R.string.summary_selected else R.string.summary_not_selected)
+    val actionLabel = stringResource(if (selected) R.string.summary_deselect_item else R.string.summary_select_item, label)
+    val cycleLabel = billingCycle?.let { stringResource(if (it == BillingCycle.MONTHLY) R.string.monthly else R.string.annual) }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("summary_row_$key")
+            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onClick)
+            .semantics {
+                this.contentDescription = listOfNotNull(label, periodAmount, cycleLabel, selectionLabel).joinToString("、")
+                this.selected = selected
+            },
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.medium,
+        border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        shadowElevation = 1.dp,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.size(12.dp).background(color, androidx.compose.foundation.shape.CircleShape))
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(periodAmount, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@Composable
+private fun summaryPeriodAmount(amount: com.simplesubscriptionmanager.domain.TotalYen, annual: Boolean): String {
+    val amountText = if (amount.isCapped) stringResource(R.string.capped_amount, amount.amount.toString()) else formatYen(amount.amount)
+    return stringResource(if (annual) R.string.annual_yen_amount else R.string.monthly_yen_amount, amountText)
 }
 
 @Composable

@@ -13,6 +13,9 @@ import com.simplesubscriptionmanager.domain.Category
 import com.simplesubscriptionmanager.domain.totalAnnualYenDisplayResult
 import com.simplesubscriptionmanager.domain.totalMonthlyYenDisplayResult
 import com.simplesubscriptionmanager.domain.TotalYen
+import com.simplesubscriptionmanager.domain.SummaryBreakdown
+import com.simplesubscriptionmanager.domain.SummaryPeriod
+import com.simplesubscriptionmanager.domain.summarizeCategories
 import com.simplesubscriptionmanager.sync.PresetSyncRunner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,6 +43,8 @@ data class MainUiState(
     val presetSyncError: Boolean = false,
     val monthlyTotal: Result<TotalYen> = Result.success(TotalYen(0L)),
     val annualTotal: Result<TotalYen> = Result.success(TotalYen(0L)),
+    val monthlySummary: Result<SummaryBreakdown> = summarizeCategories(emptyList(), exchangeRate, SummaryPeriod.MONTHLY),
+    val annualSummary: Result<SummaryBreakdown> = summarizeCategories(emptyList(), exchangeRate, SummaryPeriod.ANNUAL),
 )
 
 class MainViewModel(
@@ -95,6 +100,8 @@ class MainViewModel(
             categories = categories.categories,
             categoriesLoaded = categories.loaded,
             categoryLoadError = categories.error,
+            monthlySummary = summarizeCategories(state.subscriptions, state.exchangeRate, SummaryPeriod.MONTHLY, categories.categories),
+            annualSummary = summarizeCategories(state.subscriptions, state.exchangeRate, SummaryPeriod.ANNUAL, categories.categories),
         )
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())

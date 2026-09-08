@@ -123,7 +123,7 @@ class MainActivityTest {
     fun `summary switches period and opens settings and add flow`() {
         composeRule.onNodeWithTag("tab_summary").performClick()
         composeRule.onNodeWithContentDescription("月額合計、0円").assertIsDisplayed()
-        composeRule.onNodeWithTag("period_switch").performClick()
+        composeRule.onNodeWithTag("summary_total_amount").performClick()
         composeRule.onNodeWithContentDescription("年額合計、0円").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.onNodeWithText("為替（1USDあたり）").assertIsDisplayed()
@@ -187,7 +187,7 @@ class MainActivityTest {
     fun `period and list filters survive activity recreation`() {
         insert(Subscription("保存対象", BillingCycle.MONTHLY, 100, Currency.JPY, status = Status.INACTIVE, id = "550e8400-e29b-41d4-a716-446655440005"))
         composeRule.onNodeWithTag("tab_summary").performClick()
-        composeRule.onNodeWithTag("period_switch").performClick()
+        composeRule.onNodeWithTag("summary_total_amount").performClick()
         composeRule.onNodeWithContentDescription("年額合計、0円").assertIsDisplayed()
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
@@ -199,6 +199,22 @@ class MainActivityTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("search_service").assertTextContains("保存")
         composeRule.onNodeWithContentDescription("無効も表示").assertIsSelected()
+    }
+
+    @Test
+    fun `summary period and selected category survive a tab round trip`() {
+        insert(Subscription("動画サービス", BillingCycle.MONTHLY, 100, Currency.JPY, categoryName = "動画", id = "550e8400-e29b-41d4-a716-446655440051"))
+        composeRule.onNodeWithTag("tab_summary").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("summary_row_${UUID.nameUUIDFromBytes("動画".toByteArray())}").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("summary_row_${UUID.nameUUIDFromBytes("動画".toByteArray())}").performClick()
+        composeRule.onNodeWithTag("summary_total_amount").performClick()
+        composeRule.onNodeWithContentDescription("年額合計、1,200円").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.onNodeWithTag("tab_summary").performClick()
+
+        composeRule.onNodeWithTag("summary_heading").assertTextEquals("動画")
+        composeRule.onNodeWithContentDescription("年額合計、1,200円").assertIsDisplayed()
     }
 
     @Test
