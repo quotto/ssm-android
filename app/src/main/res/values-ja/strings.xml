@@ -14,6 +14,7 @@
     <string name="settings">設定</string>
     <string name="summary_heading">サマリー</string>
     <string name="list_heading">一覧</string>
+    <string name="active_subscription_count">有効なサブスクリプション %1$d件</string>
     <string name="edit_heading">登録・変更</string>
     <string name="new_registration">新規登録</string>
     <string name="edit_registration">登録内容を編集</string>
@@ -25,6 +26,15 @@
     <string name="annual_total">年額合計</string>
     <string name="summary_scope">有効な登録のみ</string>
     <string name="summary_total_accessibility">%1$s、%2$s</string>
+    <string name="summary_toggle_hint">タップで月/年を切り替え</string>
+    <string name="summary_other">その他</string>
+    <string name="summary_no_active">集計対象のサブスクリプションがありません</string>
+    <string name="summary_error">サマリーを計算できませんでした</string>
+    <string name="summary_selected">選択中</string>
+    <string name="summary_not_selected">未選択</string>
+    <string name="summary_select_item">%1$sを選択</string>
+    <string name="summary_deselect_item">%1$sの選択を解除</string>
+    <string name="summary_open_category">%1$sの内訳を表示</string>
     <string name="yen_amount">%1$s円</string>
     <string name="monthly_yen_amount">%1$s円/月</string>
     <string name="annual_yen_amount">%1$s円/年</string>

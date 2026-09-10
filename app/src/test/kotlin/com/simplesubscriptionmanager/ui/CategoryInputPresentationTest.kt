@@ -42,10 +42,11 @@ class CategoryInputPresentationTest {
     }
 
     @Test
-    fun `blank input resolves to no category and default palette is fixed`() {
+    fun `blank input resolves to no category and standard palette is fixed`() {
         assertEquals(CategoryInputResolution.None, resolveCategoryInput(categories, "  "))
-        assertEquals(24, CATEGORY_COLOR_OPTIONS.size)
+        assertEquals(12, CATEGORY_COLOR_OPTIONS.size)
         assertEquals(DEFAULT_CATEGORY_COLOR, CATEGORY_COLOR_OPTIONS.single { it.isDefault }.hex)
         assertEquals(CATEGORY_COLOR_OPTIONS.size, CATEGORY_COLOR_OPTIONS.map { it.hex }.distinct().size)
+        assertTrue(CATEGORY_COLOR_OPTIONS.none { it.name.startsWith("パステル") })
     }
 }

@@ -29,9 +29,12 @@ import com.simplesubscriptionmanager.data.AppDatabase
 import com.simplesubscriptionmanager.data.toEntity
 import com.simplesubscriptionmanager.data.CategoryEntity
 import com.simplesubscriptionmanager.domain.BillingCycle
+import com.simplesubscriptionmanager.domain.Category
 import com.simplesubscriptionmanager.domain.Currency
+import com.simplesubscriptionmanager.domain.Status
 import com.simplesubscriptionmanager.domain.Subscription
-import com.simplesubscriptionmanager.domain.TotalYen
+import com.simplesubscriptionmanager.domain.SummaryPeriod
+import com.simplesubscriptionmanager.domain.summarizeCategories
 import kotlinx.coroutines.runBlocking
 import java.util.UUID
 import org.junit.Assert.assertEquals
@@ -63,18 +66,114 @@ class UiUxDesignTest {
     }
 
     @Test
-    fun summaryUsesSingleChoiceSegmentedPeriodControl() {
+    fun summaryCenterTapSwitchesTheWholePeriod() {
         composeRule.onNodeWithTag("tab_summary").performClick()
         composeRule.onAllNodesWithText("有効な登録のみ").assertCountEquals(0)
-        composeRule.onNodeWithTag("period_monthly").assertIsSelected()
-        composeRule.onNodeWithTag("period_switch").assertIsNotSelected()
-        composeRule.onNodeWithTag("period_switch").performClick()
+        composeRule.onNodeWithContentDescription("月額合計、0円").assertIsDisplayed()
+        composeRule.onNodeWithText("0円/月", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("summary_total_amount").performClick()
         composeRule.onNodeWithContentDescription("年額合計、0円").assertIsDisplayed()
-        composeRule.onNodeWithTag("period_switch").assertIsSelected()
+        composeRule.onNodeWithText("0円/年", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
-    fun emptySummaryUsesInlinePrimaryActionWithoutFloatingButton() {
+    fun summaryCategoryRowOpensDetailAndSubscriptionSelectionToggles() {
+        val category = Category("動画", "#EF5350", "video")
+        val netflix = Subscription("Netflix", BillingCycle.MONTHLY, 1_490, Currency.JPY, categoryName = category.name, categoryId = category.id, id = "netflix")
+        val youtube = Subscription("YouTube", BillingCycle.MONTHLY, 1_280, Currency.JPY, categoryName = category.name, categoryId = category.id, id = "youtube")
+        showSummary(listOf(netflix, youtube), listOf(category))
+
+        composeRule.onNodeWithTag("summary_row_video").performClick()
+        composeRule.onNodeWithText("動画").assertIsDisplayed()
+        composeRule.onNodeWithTag("summary_row_netflix").performClick()
+        composeRule.onNodeWithContentDescription("Netflix、1,490円").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("summary_row_netflix").performClick()
+        composeRule.onNodeWithContentDescription("月額合計、2,770円").assertIsDisplayed()
+    }
+
+    @Test
+    fun summaryBackLeavesCategoryEvenWhenSubscriptionIsSelected() {
+        val category = Category("動画", "#EF5350", "video")
+        val subscription = Subscription("Netflix", BillingCycle.MONTHLY, 1_490, Currency.JPY, categoryName = category.name, categoryId = category.id, id = "netflix")
+        showSummary(listOf(subscription), listOf(category))
+
+        composeRule.onNodeWithTag("summary_row_video").performClick()
+        composeRule.onNodeWithTag("summary_row_netflix").performClick()
+        composeRule.onNodeWithTag("summary_back").performClick()
+        composeRule.onNodeWithText("サマリー").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("summary_back").assertCountEquals(0)
+    }
+
+    @Test
+    fun systemBackLeavesCategoryEvenWhenSubscriptionIsSelected() {
+        val category = Category("動画", "#EF5350", "video")
+        val subscription = Subscription("Netflix", BillingCycle.MONTHLY, 1_490, Currency.JPY, categoryName = category.name, categoryId = category.id, id = "netflix")
+        showSummary(listOf(subscription), listOf(category))
+
+        composeRule.onNodeWithTag("summary_row_video").performClick()
+        composeRule.onNodeWithTag("summary_row_netflix").performClick()
+        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("サマリー").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("summary_back").assertCountEquals(0)
+    }
+
+    @Test
+    fun summaryEighthSubscriptionSelectsOtherAggregate() {
+        val category = Category("ツール", "#42A5F5", "tools")
+        val subscriptions = (1..9).map { rank ->
+            Subscription("サービス$rank", BillingCycle.MONTHLY, (10 - rank).toLong() * 100, Currency.JPY, categoryName = category.name, categoryId = category.id, id = "service-$rank")
+        }
+        showSummary(subscriptions, listOf(category))
+
+        composeRule.onNodeWithTag("summary_row_tools").performClick()
+        composeRule.onNodeWithTag("summary_row_service-8").performClick()
+        composeRule.onNodeWithContentDescription("その他、300円").assertIsDisplayed()
+        composeRule.onNodeWithTag("summary_row_service-9").performClick()
+        composeRule.onNodeWithContentDescription("月額合計、4,500円").assertIsDisplayed()
+    }
+
+    @Test
+    fun summaryShowsNoActiveStateSeparatelyFromZeroAmount() {
+        val inactive = Subscription("休止中", BillingCycle.MONTHLY, 500, Currency.JPY, status = Status.INACTIVE, id = "inactive")
+        showSummary(listOf(inactive))
+        composeRule.onNodeWithText("集計対象のサブスクリプションがありません").assertIsDisplayed()
+
+        val free = Subscription("無料", BillingCycle.MONTHLY, 0, Currency.JPY, id = "free")
+        showSummary(listOf(free))
+        composeRule.onNodeWithTag("summary_donut").assertIsDisplayed()
+        composeRule.onNodeWithTag("summary_row___uncategorized__").performClick()
+        composeRule.onNodeWithTag("summary_row_free").performClick()
+        composeRule.onNodeWithContentDescription("無料、0円").assertIsDisplayed()
+    }
+
+    private fun showSummary(
+        subscriptions: List<Subscription>,
+        categories: List<Category> = emptyList(),
+    ) {
+        val monthly = summarizeCategories(subscriptions, 160, SummaryPeriod.MONTHLY, categories)
+        val annual = summarizeCategories(subscriptions, 160, SummaryPeriod.ANNUAL, categories)
+        composeRule.activity.setContent {
+            SubscriptionManagerTheme {
+                SummaryScreen(
+                    state = com.simplesubscriptionmanager.ui.MainUiState(
+                        subscriptions = subscriptions,
+                        categories = categories,
+                        subscriptionsLoaded = true,
+                        categoriesLoaded = true,
+                        monthlySummary = monthly,
+                        annualSummary = annual,
+                    ),
+                    onAdd = {},
+                )
+            }
+        }
+    }
+
+    @Test
+    fun emptySummaryUsesTheStandardFloatingActionWithoutInlineButton() {
         composeRule.activity.setContent {
             SubscriptionManagerTheme {
                 SummaryScreen(
@@ -83,8 +182,8 @@ class UiUxDesignTest {
                 )
             }
         }
-        composeRule.onAllNodesWithTag("summary_fab").assertCountEquals(0)
-        composeRule.onNodeWithTag("empty_add_subscription").assertIsDisplayed()
+        composeRule.onNodeWithTag("summary_fab").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("empty_add_subscription").assertCountEquals(0)
     }
 
     @Test
@@ -128,21 +227,29 @@ class UiUxDesignTest {
                 )
             }
         }
-        composeRule.onNodeWithTag("empty_add_subscription").assertIsDisplayed()
+        composeRule.onNodeWithTag("summary_fab").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("empty_add_subscription").assertCountEquals(0)
         composeRule.onAllNodesWithTag("summary_loading").assertCountEquals(0)
     }
 
     @Test
     fun lightAndDarkColorSchemesUseTheDocumentedRoles() {
         var observedLight = Color.Unspecified
+        var observedBackground = Color.Unspecified
         composeRule.activity.setContent {
             SubscriptionManagerTheme(darkTheme = false) {
                 val primary = MaterialTheme.colorScheme.primary
-                SideEffect { observedLight = primary }
+                val background = MaterialTheme.colorScheme.background
+                SideEffect {
+                    observedLight = primary
+                    observedBackground = background
+                }
             }
         }
         composeRule.waitForIdle()
         assertEquals(AppLightColorScheme.primary, observedLight)
+        assertEquals(Color(0xFF007A5A), observedLight)
+        assertEquals(Color(0xFFF8FAFB), observedBackground)
 
         var observedDark = Color.Unspecified
         composeRule.activity.setContent {
@@ -162,6 +269,7 @@ class UiUxDesignTest {
         insert(Subscription("読み上げサービス", BillingCycle.MONTHLY, 1200, Currency.JPY, categoryName = "動画", id = id))
         composeRule.onNodeWithTag("tab_list").performClick()
         val row = composeRule.onNodeWithTag("subscription_card_$id")
+        composeRule.onNodeWithTag("subscription_avatar_$id", useUnmergedTree = true).assertIsDisplayed()
         val semantics = row.fetchSemanticsNode().config
         val description = semantics[SemanticsProperties.ContentDescription].joinToString()
         assertTrue(description.startsWith("読み上げサービス"))
@@ -181,6 +289,7 @@ class UiUxDesignTest {
     @Test
     fun editFormUsesExternalLabelsTogglesCurrencySuffixesAndFixedSaveAction() {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+        val maximumButtonBottomGapPx = 16 * composeRule.activity.resources.displayMetrics.density
         composeRule.onNodeWithText("サービス名").assertIsDisplayed()
         composeRule.onNodeWithText("通貨").assertIsDisplayed()
         composeRule.onNodeWithText("支払周期").assertIsDisplayed()
@@ -192,8 +301,26 @@ class UiUxDesignTest {
         composeRule.onNodeWithText("￥").assertIsDisplayed()
         composeRule.onNodeWithText("/月").assertIsDisplayed()
         composeRule.onNodeWithTag("save_subscription").assertIsDisplayed()
-        composeRule.onNodeWithTag("tab_list").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("tab_list").assertCountEquals(0)
+        assertEquals("rounded", composeRule.onNodeWithTag("service_name").fetchSemanticsNode().config[UiDesignSemantics.Shape])
+        assertEquals("rounded", composeRule.onNodeWithTag("amount").fetchSemanticsNode().config[UiDesignSemantics.Shape])
+        assertEquals("surface", composeRule.onNodeWithTag("service_name").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
+        assertEquals("surface", composeRule.onNodeWithTag("amount").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
+        assertEquals("background", composeRule.onNodeWithTag("edit_top_bar").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
+        assertEquals("background", composeRule.onNodeWithTag("edit_save_footer").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
+        assertEquals("background", composeRule.onNodeWithTag("app_scaffold").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
+        val footerBottom = composeRule.onNodeWithTag("edit_save_footer").fetchSemanticsNode().boundsInRoot.bottom
+        val buttonBottom = composeRule.onNodeWithTag("save_subscription").fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue("save button bottom gap=${footerBottom - buttonBottom}px", footerBottom - buttonBottom <= maximumButtonBottomGapPx)
         composeRule.onAllNodesWithText("キャンセル").assertCountEquals(0)
+    }
+
+    @Test
+    fun openingRegistrationRemovesTheSourceFabWithoutAnIntermediateRelayout() {
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.onNodeWithTag("list_fab").performClick()
+        composeRule.onAllNodesWithTag("list_fab").assertCountEquals(0)
+        composeRule.onNodeWithTag("edit_heading").assertIsDisplayed()
     }
 
     @Test
@@ -249,28 +376,64 @@ class UiUxDesignTest {
         composeRule.onNodeWithTag("tab_list").performClick()
         val serviceSearch = composeRule.onNodeWithTag("search_service").fetchSemanticsNode().config
         assertEquals("background", serviceSearch[UiDesignSemantics.ContainerColorRole])
+        assertEquals("rounded", serviceSearch[UiDesignSemantics.Shape])
+        assertEquals("background", composeRule.onNodeWithTag("list_top_bar").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
         assertEquals("circle", composeRule.onNodeWithTag("list_fab").fetchSemanticsNode().config[UiDesignSemantics.Shape])
 
         composeRule.onNodeWithTag("tab_summary").performClick()
-        composeRule.onNodeWithTag("empty_add_subscription").performClick()
+        composeRule.onNodeWithTag("summary_fab").performClick()
         composeRule.onNodeWithTag("preset_search_button").performClick()
         val presetSearch = composeRule.onNodeWithTag("preset_search_field").fetchSemanticsNode().config
         assertEquals("background", presetSearch[UiDesignSemantics.ContainerColorRole])
     }
 
     @Test
+    fun listAndSummaryFabsAreCircularAndSitDirectlyAboveBottomNavigation() {
+        val id = "550e8400-e29b-41d4-a716-446655440299"
+        insert(Subscription("FAB確認", BillingCycle.MONTHLY, 100, Currency.JPY, id = id))
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("subscription_card_$id").fetchSemanticsNodes().isNotEmpty() }
+        val listFab = composeRule.onNodeWithTag("list_fab").fetchSemanticsNode()
+        val listTabTop = composeRule.onNodeWithTag("bottom_navigation").fetchSemanticsNode().boundsInRoot.top
+        assertEquals("circle", listFab.config[UiDesignSemantics.Shape])
+        assertEquals(8, listFab.config[UiDesignSemantics.VerticalOffsetDp])
+        assertTrue(listFab.boundsInRoot.bottom <= listTabTop)
+
+        composeRule.onNodeWithTag("tab_summary").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("summary_fab").fetchSemanticsNodes().isNotEmpty() }
+        val summaryFab = composeRule.onNodeWithTag("summary_fab").fetchSemanticsNode()
+        val summaryTabTop = composeRule.onNodeWithTag("bottom_navigation").fetchSemanticsNode().boundsInRoot.top
+        assertEquals("circle", summaryFab.config[UiDesignSemantics.Shape])
+        assertEquals(8, summaryFab.config[UiDesignSemantics.VerticalOffsetDp])
+        assertTrue(summaryFab.boundsInRoot.bottom <= summaryTabTop)
+    }
+
+    @Test
+    fun listCardsAndSettingsInputShareTheRegistrationFieldCornerRadius() {
+        val id = "550e8400-e29b-41d4-a716-446655440297"
+        insert(Subscription("角丸確認", BillingCycle.MONTHLY, 100, Currency.JPY, id = id))
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("subscription_card_$id").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("rounded", composeRule.onNodeWithTag("subscription_card_$id").fetchSemanticsNode().config[UiDesignSemantics.Shape])
+
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        assertEquals("rounded", composeRule.onNodeWithTag("exchange_rate_input").fetchSemanticsNode().config[UiDesignSemantics.Shape])
+        assertEquals("background", composeRule.onNodeWithTag("settings_top_bar").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
+    }
+
+    @Test
+    fun uncategorizedSubscriptionUsesTheNeutralAvatarRole() {
+        val id = "550e8400-e29b-41d4-a716-446655440298"
+        insert(Subscription("カテゴリなし", BillingCycle.MONTHLY, 100, Currency.JPY, id = id))
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("subscription_avatar_$id", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        val avatar = composeRule.onNodeWithTag("subscription_avatar_$id", useUnmergedTree = true).fetchSemanticsNode().config
+        assertEquals("uncategorized-neutral", avatar[UiDesignSemantics.AvatarColorRole])
+    }
+
+    @Test
     fun summaryHasOneHeadingAndReadsTotalAsLabelScopeAndValue() {
-        composeRule.activity.setContent {
-            SubscriptionManagerTheme {
-                SummaryScreen(
-                    state = com.simplesubscriptionmanager.ui.MainUiState(
-                        subscriptionsLoaded = true,
-                        monthlyTotal = Result.success(TotalYen(1_200)),
-                    ),
-                    onAdd = {},
-                )
-            }
-        }
+        showSummary(listOf(Subscription("合計対象", BillingCycle.MONTHLY, 1_200, Currency.JPY, id = "summary-total")))
         composeRule.onAllNodesWithText("サマリー").assertCountEquals(1)
         val totalSemantics = composeRule.onNodeWithTag("summary_total_amount").fetchSemanticsNode().config
         assertEquals("月額合計、1,200円", totalSemantics[SemanticsProperties.ContentDescription].joinToString())

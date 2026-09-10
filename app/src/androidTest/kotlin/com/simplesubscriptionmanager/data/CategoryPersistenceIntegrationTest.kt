@@ -242,4 +242,5 @@ class CategoryPersistenceIntegrationTest {
         assertNull(database.categoryDao().findByName("rollback更新"))
         assertEquals(listOf("既存"), subscriptions.subscriptions.first().map { it.serviceName })
     }
+
 }
