@@ -13,11 +13,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -102,6 +103,9 @@ internal fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                modifier = Modifier.testTag("settings_top_bar").semantics {
+                    this[UiDesignSemantics.ContainerColorRole] = "background"
+                },
                 title = { Text(stringResource(R.string.settings), modifier = Modifier.testTag("settings_heading")) },
                 actions = {
                     IconButton(
@@ -113,6 +117,7 @@ internal fun SettingsScreen(
                         else Icon(Icons.Default.Check, contentDescription = null)
                     }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
     ) { innerPadding ->
@@ -151,13 +156,13 @@ internal fun SettingsScreen(
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.testTag("exchange_rate_label"),
             )
-            TextField(
+            OutlinedTextField(
                 value = value,
                 onValueChange = { value = it; rateError = validateExchangeRate(it).exceptionOrNull()?.message; saveError = false },
                 label = null,
                 trailingIcon = { Text(stringResource(R.string.yen_suffix), color = MaterialTheme.colorScheme.onSurface) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.background,
                     unfocusedContainerColor = MaterialTheme.colorScheme.background,
                     disabledContainerColor = MaterialTheme.colorScheme.background,
@@ -176,11 +181,13 @@ internal fun SettingsScreen(
                         )
                     }
                 },
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .focusRequester(rateFocusRequester)
                     .testTag("exchange_rate_input")
                     .semantics {
                         contentDescription = exchangeRateAccessibilityDescription
+                        this[UiDesignSemantics.Shape] = "rounded"
                         rateError?.let { message ->
                             error(message)
                             liveRegion = LiveRegionMode.Polite
@@ -200,6 +207,7 @@ internal fun SettingsLoadingScreen() {
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.settings), modifier = Modifier.testTag("settings_heading")) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
     ) { innerPadding ->

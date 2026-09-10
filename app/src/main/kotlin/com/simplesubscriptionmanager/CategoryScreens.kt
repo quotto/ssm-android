@@ -37,9 +37,10 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -78,7 +79,7 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun CategoryEditorLoadingScreen(onBack: () -> Unit) {
     Scaffold(
-        topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) } }, title = { Text(stringResource(R.string.category_heading)) }) },
+        topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) } }, title = { Text(stringResource(R.string.category_heading)) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.testTag("category_editor_loading"))
@@ -90,7 +91,7 @@ internal fun CategoryEditorLoadingScreen(onBack: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun CategoryEditorLoadErrorScreen(onRetry: () -> Unit, onBack: () -> Unit) {
     Scaffold(
-        topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) } }, title = { Text(stringResource(R.string.category_heading)) }) },
+        topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) } }, title = { Text(stringResource(R.string.category_heading)) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).padding(24.dp),
@@ -121,7 +122,7 @@ internal fun CategoryManagementScreen(
     val scope = rememberCoroutineScope()
     val pending = categories.firstOrNull { it.id == pendingDeleteId }
     Scaffold(
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.category_heading)) }) },
+        topBar = { TopAppBar(title = { Text(stringResource(R.string.category_heading)) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
         floatingActionButton = {
             FloatingActionButton(onClick = onAdd, modifier = Modifier.testTag("category_add")) {
                 Icon(Icons.Default.Add, contentDescription = stringResource(R.string.category_add))
@@ -212,7 +213,7 @@ private fun CategoryManagementRow(category: Category, onEdit: () -> Unit, onDele
         },
     ) {
         Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).heightIn(min = 64.dp)
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.large).heightIn(min = 64.dp)
                 .semantics { customActions = listOf(CustomAccessibilityAction("削除") { onDelete(); true }) }
                 .padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -252,18 +253,19 @@ internal fun CategoryEditorScreen(
             TopAppBar(
                 navigationIcon = { IconButton(onClick = onBack, enabled = !saving) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) } },
                 title = { Text(stringResource(if (existing == null) R.string.category_add else R.string.category_edit)) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(stringResource(R.string.category_name), color = MaterialTheme.colorScheme.primary)
-                TextField(
+                OutlinedTextField(
                     value = name,
                     onValueChange = { name = it; saveError = false; duplicateSaveError = false },
                     isError = errorText != null,
                     supportingText = { errorText?.let { Text(it) } },
-                    colors = TextFieldDefaults.colors(
+                    colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.background,
                         unfocusedContainerColor = MaterialTheme.colorScheme.background,
                         disabledContainerColor = MaterialTheme.colorScheme.background,

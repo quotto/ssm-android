@@ -8,14 +8,17 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 internal val AppLightColorScheme = lightColorScheme(
-    primary = Color(0xFF006D77),
+    primary = Color(0xFF007A5A),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFA4F1F3),
-    onPrimaryContainer = Color(0xFF001F23),
-    secondary = Color(0xFF4A6365),
+    primaryContainer = Color(0xFFD9F5EA),
+    onPrimaryContainer = Color(0xFF00382A),
+    secondary = Color(0xFF536471),
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFCCE7E9),
     onSecondaryContainer = Color(0xFF051F21),
@@ -23,19 +26,19 @@ internal val AppLightColorScheme = lightColorScheme(
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFC0E9F8),
     onTertiaryContainer = Color(0xFF001F29),
-    background = Color(0xFFFAFDFC),
-    onBackground = Color(0xFF191C1C),
-    surface = Color(0xFFFAFDFC),
-    onSurface = Color(0xFF191C1C),
-    surfaceVariant = Color(0xFFDBE4E4),
-    onSurfaceVariant = Color(0xFF404949),
-    outline = Color(0xFF707979),
-    outlineVariant = Color(0xFFC0C9C9),
+    background = Color(0xFFF8FAFB),
+    onBackground = Color(0xFF111827),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF111827),
+    surfaceVariant = Color(0xFFF1F3F5),
+    onSurfaceVariant = Color(0xFF667085),
+    outline = Color(0xFF98A2B3),
+    outlineVariant = Color(0xFFDDE2E7),
     inverseSurface = Color(0xFF2D3131),
     inverseOnSurface = Color(0xFFEFF1F0),
     inversePrimary = Color(0xFF83DDE0),
     scrim = Color(0xFF000000),
-    surfaceTint = Color(0xFF006D77),
+    surfaceTint = Color.Transparent,
     surfaceDim = Color(0xFFD9DBDA),
     surfaceBright = Color(0xFFFAFDFC),
     surfaceContainerLowest = Color(0xFFFFFFFF),
@@ -88,7 +91,16 @@ internal val AppDarkColorScheme = darkColorScheme(
     onErrorContainer = Color(0xFFFFDAD6),
 )
 
-private val AppTypography = Typography()
+private val AppTypography = Typography(
+    headlineSmall = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold),
+    headlineMedium = TextStyle(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold),
+    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
+)
 
 private val AppShapes = Shapes(
     extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),

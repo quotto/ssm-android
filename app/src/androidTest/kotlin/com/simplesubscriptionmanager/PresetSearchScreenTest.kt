@@ -14,9 +14,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -243,7 +245,8 @@ class PresetSearchScreenTest {
         composeRule.onNodeWithTag("preset_card_video_free").performClick()
         composeRule.onNodeWithTag("service_name").assertTextContains("StreamBox（Free）")
         composeRule.onNodeWithTag("tab_settings").performClick()
-        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.onNodeWithTag("settings_heading").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_list").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         assertEquals("", composeRule.onNodeWithTag("service_name").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         assertEquals("", composeRule.onNodeWithTag("amount").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
