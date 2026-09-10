@@ -74,7 +74,8 @@ class CategoryManagementScreenTest {
         )
         composeRule.onNodeWithText("ブルー").assertDoesNotExist()
         composeRule.onNodeWithText("#42A5F5").assertDoesNotExist()
-        composeRule.onNodeWithTag("category_editor_color_#BBDEFB").assertIsDisplayed()
+        composeRule.onNodeWithTag("category_editor_color_#42A5F5").assertIsDisplayed()
+        composeRule.onNodeWithTag("category_editor_color_#BBDEFB").assertDoesNotExist()
     }
 
     @Test

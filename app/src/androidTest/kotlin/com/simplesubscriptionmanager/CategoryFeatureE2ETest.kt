@@ -136,6 +136,9 @@ class CategoryFeatureE2ETest {
         val subscriptionId = database.openHelper.readableDatabase
             .query("SELECT id FROM subscriptions LIMIT 1")
             .use { cursor -> check(cursor.moveToFirst()); cursor.getString(0) }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("subscription_card_$subscriptionId").fetchSemanticsNodes().isNotEmpty()
+        }
         val configuration = composeRule.onNodeWithTag("subscription_card_$subscriptionId").fetchSemanticsNode().config
         assertEquals(expected, configuration[UiDesignSemantics.CategoryColorHex])
     }

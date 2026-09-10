@@ -14,6 +14,7 @@
     <string name="settings">設定</string>
     <string name="summary_heading">サマリー</string>
     <string name="list_heading">一覧</string>
+    <string name="active_subscription_count">有効なサブスクリプション %1$d件</string>
     <string name="edit_heading">登録・変更</string>
     <string name="new_registration">新規登録</string>
     <string name="edit_registration">登録内容を編集</string>

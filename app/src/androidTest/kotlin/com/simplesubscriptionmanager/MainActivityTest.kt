@@ -98,7 +98,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("tab_category").assertIsNotSelected()
         composeRule.onNodeWithTag("tab_settings").assertIsNotSelected()
         composeRule.onNodeWithTag("tab_category").performClick()
-        composeRule.onNodeWithText("カテゴリ").assertIsDisplayed()
+        composeRule.onNodeWithTag("category_add").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_category").assertIsSelected()
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.onNodeWithTag("settings_heading").assertIsDisplayed()
@@ -432,9 +432,9 @@ class MainActivityTest {
         composeRule.onNodeWithText("既存").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_summary").performClick()
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_candidate_仕事").fetchSemanticsNodes().isNotEmpty() }
-        composeRule.onNodeWithTag("category_candidate_仕事").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("category_candidate_仕事").performClick()
+        composeRule.onNodeWithTag("category_name").performTextInput("仕")
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("仕事").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("仕事").performScrollTo().assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("preset_search_button").performScrollTo().performClick()
         composeRule.onNodeWithText("プリセット検索").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("戻る").performClick()
@@ -444,7 +444,7 @@ class MainActivityTest {
     @Test
     fun `bottom navigation is shown only on top level destinations`() {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
-        composeRule.onNodeWithTag("tab_list").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("tab_list").assertCountEquals(0)
         composeRule.onNodeWithTag("preset_search_button").performClick()
         composeRule.onNodeWithTag("tab_list").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("戻る").performClick()
@@ -607,8 +607,8 @@ class MainActivityTest {
         composeRule.onNodeWithTag("amount").performTextInput("1200")
         composeRule.onNodeWithTag("category_name").performTextInput("保持カテゴリ")
         hideSoftwareKeyboard()
-        composeRule.onNodeWithTag("cycle_annual").performClick()
-        composeRule.onNodeWithTag("currency_usd").performClick()
+        composeRule.onNodeWithTag("cycle_annual").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("currency_usd").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithTag("cycle_annual").assertIsSelected()
         composeRule.onNodeWithTag("currency_usd").assertIsSelected()
 
@@ -660,7 +660,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun `bottom navigation remains reachable while editing after IME input`() {
+    fun `edit hides bottom navigation and keeps save reachable after IME input`() {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         composeRule.onNodeWithTag("service_name").performClick().assertIsFocused()
         composeRule.activity.runOnUiThread {
@@ -685,20 +685,15 @@ class MainActivityTest {
             if (!imeVisible) return@waitUntil false
             val unobscuredBottom = visibleImeBottom()
             val saveBounds = composeRule.onNodeWithTag("save_subscription").fetchSemanticsNode().boundsInRoot
-            val tabBounds = composeRule.onNodeWithTag("tab_list").fetchSemanticsNode().boundsInRoot
-            saveBounds.bottom <= unobscuredBottom && tabBounds.bottom <= unobscuredBottom
+            saveBounds.bottom <= unobscuredBottom
         }
         val rootInsets = composeRule.activity.window.decorView.rootWindowInsets
         val imeVisible = rootInsets?.isVisible(WindowInsets.Type.ime()) == true
         val saveBounds = composeRule.onNodeWithTag("save_subscription").fetchSemanticsNode().boundsInRoot
-        val tabBounds = composeRule.onNodeWithTag("tab_list").fetchSemanticsNode().boundsInRoot
         assertTrue("IME must be visible", imeVisible)
         assertTrue("save must remain above the visible IME area", saveBounds.bottom <= visibleImeBottom())
-        assertTrue("NavigationBar must remain above the visible IME area", tabBounds.bottom <= visibleImeBottom())
         composeRule.onNodeWithTag("save_subscription").assertIsDisplayed()
-        composeRule.onNodeWithTag("tab_list").assertIsDisplayed().performClick()
-        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
-        composeRule.onNodeWithTag("service_name").assertTextEquals("")
+        composeRule.onAllNodesWithTag("tab_list").assertCountEquals(0)
     }
 
     @Test

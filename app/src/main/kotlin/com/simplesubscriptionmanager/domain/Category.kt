@@ -13,21 +13,27 @@ val CATEGORY_COLORS = listOf(
     "#FFCA28",
     "#FFA726",
     "#8D6E63",
-    "#FFCDD2",
-    "#F8BBD0",
-    "#E1BEE7",
-    "#C5CAE9",
-    "#BBDEFB",
-    "#B2EBF2",
-    "#B2DFDB",
-    "#C8E6C9",
-    "#F0F4C3",
-    "#FFF9C4",
-    "#FFE0B2",
-    "#D7CCC8",
 )
 
 const val DEFAULT_CATEGORY_COLOR = "#42A5F5"
+
+private val CATEGORY_LIST_BACKGROUND_COLORS = mapOf(
+    "#EF5350" to "#FFCDD2",
+    "#EC407A" to "#F8BBD0",
+    "#AB47BC" to "#E1BEE7",
+    "#5C6BC0" to "#C5CAE9",
+    "#42A5F5" to "#BBDEFB",
+    "#26C6DA" to "#B2EBF2",
+    "#26A69A" to "#B2DFDB",
+    "#66BB6A" to "#C8E6C9",
+    "#9CCC65" to "#DDEFCB",
+    "#FFCA28" to "#FFF9C4",
+    "#FFA726" to "#FFE0B2",
+    "#8D6E63" to "#D7CCC8",
+)
+
+fun categoryListBackgroundColor(color: String): String? =
+    CATEGORY_LIST_BACKGROUND_COLORS[color.uppercase()]
 
 class DuplicateCategoryNameException(cause: Throwable? = null) :
     IllegalArgumentException("同じカテゴリ名が登録されています", cause)
