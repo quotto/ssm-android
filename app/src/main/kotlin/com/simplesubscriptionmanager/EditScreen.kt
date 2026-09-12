@@ -36,7 +36,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +56,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.liveRegion
@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.Color
 import com.simplesubscriptionmanager.domain.Status
 import com.simplesubscriptionmanager.domain.Subscription
@@ -74,10 +75,9 @@ import com.simplesubscriptionmanager.domain.BillingCycle
 import com.simplesubscriptionmanager.domain.Currency
 import com.simplesubscriptionmanager.domain.validateAmount
 import com.simplesubscriptionmanager.domain.validateName
-import com.simplesubscriptionmanager.domain.validateOptionalName
-import com.simplesubscriptionmanager.ui.CategoryInputResolution
-import com.simplesubscriptionmanager.ui.filterCategoryCandidates
-import com.simplesubscriptionmanager.ui.resolveCategoryInput
+import com.simplesubscriptionmanager.ui.categorySelectionOptions
+import com.simplesubscriptionmanager.ui.resolveInitialCategoryId
+import com.simplesubscriptionmanager.ui.resolvePresetCategoryId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -85,6 +85,9 @@ import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.onGloballyPositioned
 
 @Composable
 private fun RowScope.ChoiceSegment(
@@ -137,6 +140,10 @@ internal fun EditScreen(
     onPreset: () -> Unit,
     onBack: () -> Unit,
     onRetryCategories: () -> Unit = {},
+    onCreateCategory: () -> Unit = {},
+    createdCategoryId: String? = null,
+    onCreatedCategoryConsumed: () -> Unit = {},
+    onCategoryCreatedMessage: () -> Unit = {},
 ) {
     val presetSelectDescription = stringResource(R.string.preset_select)
     val backDescription = stringResource(R.string.back)
@@ -145,14 +152,21 @@ internal fun EditScreen(
     val categoryNameLabel = stringResource(R.string.editor_category)
     val initialServiceName = presetSelection?.serviceName ?: existing?.serviceName.orEmpty()
     val initialAmount = presetSelection?.amount?.toString() ?: existing?.amount?.toString().orEmpty()
-    val initialCategoryName = presetSelection?.categoryName ?: existing?.categoryName.orEmpty()
+    val initialCategoryId = resolveInitialCategoryId(
+        categories,
+        presetSelection?.categoryName,
+        existing?.categoryId,
+        existing?.categoryName,
+    )
     val initialCycle = presetSelection?.billingCycle?.name ?: existing?.billingCycle?.name ?: BillingCycle.MONTHLY.name
     val initialCurrency = presetSelection?.currency?.name ?: existing?.currency?.name ?: Currency.JPY.name
     val formKey = existing?.id ?: "new-registration"
     val presetKey = presetSelection?.key ?: "no-preset"
     var serviceName by rememberSaveable(formKey, presetKey) { mutableStateOf(initialServiceName) }
     var amountText by rememberSaveable(formKey, presetKey) { mutableStateOf(initialAmount) }
-    var categoryName by rememberSaveable(formKey, presetKey) { mutableStateOf(initialCategoryName) }
+    var categoryId by rememberSaveable(formKey, presetKey) { mutableStateOf(initialCategoryId) }
+    var categoryHydrated by rememberSaveable(formKey, presetKey) { mutableStateOf(false) }
+    var appliedPresetKey by rememberSaveable(formKey) { mutableStateOf<String?>(null) }
     var cycle by rememberSaveable(formKey, presetKey) { mutableStateOf(initialCycle) }
     var currency by rememberSaveable(formKey, presetKey) { mutableStateOf(initialCurrency) }
     var status by rememberSaveable(existing?.id) { mutableStateOf(existing?.status?.name ?: Status.ACTIVE.name) }
@@ -171,18 +185,42 @@ internal fun EditScreen(
     val initialForm = listOf(
         existing?.serviceName.orEmpty(),
         existing?.amount?.toString().orEmpty(),
-        existing?.categoryName.orEmpty(),
+        existing?.categoryId ?: existing?.categoryName?.let { resolvePresetCategoryId(categories, it) }.orEmpty(),
         existing?.billingCycle?.name ?: BillingCycle.MONTHLY.name,
         existing?.currency?.name ?: Currency.JPY.name,
         existing?.status?.name ?: Status.ACTIVE.name,
     )
-    val currentForm = listOf(serviceName, amountText, categoryName, cycle, currency, status)
+    val currentForm = listOf(serviceName, amountText, categoryId.orEmpty(), cycle, currency, status)
     val isDirty = currentForm != initialForm
-    val categoryResolution = resolveCategoryInput(categories, categoryName)
-    val categoryReady = categoryName.trimEnd().isBlank() || (categoriesLoaded && !categoryLoadError)
+    val selectedCategory = categories.firstOrNull { it.id == categoryId }
+    // Never turn an existing, unresolved foreign key into an explicit NULL. The
+    // editor may continue once the master resolves it, but saving while the
+    // master is incomplete would silently erase the user's existing category.
+    val unresolvedExistingCategory = categoryId != null && selectedCategory == null
+    val categoryReady = !unresolvedExistingCategory && (categoriesLoaded && !categoryLoadError || categoryId == null)
     val currentInputValid = validateName(serviceName).isSuccess &&
         validateAmount(amountText).isSuccess &&
-        validateOptionalName(categoryName).isSuccess && categoryReady
+        categoryReady
+
+    LaunchedEffect(createdCategoryId, categories) {
+        if (createdCategoryId != null && categories.any { it.id == createdCategoryId }) {
+            categoryId = createdCategoryId
+            onCreatedCategoryConsumed()
+            onCategoryCreatedMessage()
+        }
+    }
+
+    LaunchedEffect(categoriesLoaded, categoryLoadError, categories, presetSelection?.key) {
+        if (categoriesLoaded && !categoryLoadError && !categoryHydrated) {
+            categoryId = resolveInitialCategoryId(
+                categories,
+                presetSelection?.categoryName,
+                existing?.categoryId,
+                existing?.categoryName,
+            )
+            categoryHydrated = true
+        }
+    }
 
     LaunchedEffect(focusField) {
         focusField?.let { field ->
@@ -196,59 +234,47 @@ internal fun EditScreen(
         }
     }
 
-    LaunchedEffect(presetSelection?.key) {
-        presetSelection?.let { selection ->
+    LaunchedEffect(presetSelection?.key, categories) {
+        val selection = presetSelection
+        if (selection != null && appliedPresetKey != selection.key) {
             serviceName = selection.serviceName
             amountText = selection.amount.toString()
-            categoryName = selection.categoryName
+            categoryId = resolvePresetCategoryId(categories, selection.categoryName)
             cycle = selection.billingCycle.name
             currency = selection.currency.name
+            appliedPresetKey = selection.key
         }
     }
 
     fun save() {
         val validatedService = validateName(serviceName)
         val validatedAmount = validateAmount(amountText)
-        val validatedCategory = validateOptionalName(categoryName)
         serviceError = validatedService.exceptionOrNull()?.message
         amountError = validatedAmount.exceptionOrNull()?.message
-        categoryError = validatedCategory.exceptionOrNull()?.message
+        categoryError = null
         saveError = false
         focusField = when {
             validatedService.isFailure -> "service"
             validatedAmount.isFailure -> "amount"
-            validatedCategory.isFailure -> "category"
             else -> null
         }
-        if (!isDirty || validatedService.isFailure || validatedAmount.isFailure || validatedCategory.isFailure) return
+        if (!isDirty || validatedService.isFailure || validatedAmount.isFailure) return
+        val category = selectedCategory
         val subscription = Subscription(
             serviceName = validatedService.getOrThrow(),
             billingCycle = BillingCycle.valueOf(cycle),
             amount = validatedAmount.getOrThrow(),
             currency = Currency.valueOf(currency),
-            categoryName = when (val resolution = categoryResolution) {
-                CategoryInputResolution.None -> null
-                is CategoryInputResolution.Existing -> resolution.category.name
-                is CategoryInputResolution.New -> resolution.name
-            },
-            categoryId = (categoryResolution as? CategoryInputResolution.Existing)?.category?.id,
-            categoryColor = when (val resolution = categoryResolution) {
-                CategoryInputResolution.None -> null
-                is CategoryInputResolution.Existing -> resolution.category.color
-                is CategoryInputResolution.New -> resolution.color
-            },
+            categoryName = category?.name,
+            categoryId = category?.id,
+            categoryColor = category?.color,
             status = Status.valueOf(status),
             id = existing?.id.orEmpty(),
         )
         saving = true
         coroutineScope.launch {
             val result = try {
-                val requestedCategory = when (val resolution = categoryResolution) {
-                    CategoryInputResolution.None -> null
-                    is CategoryInputResolution.Existing -> resolution.category
-                    is CategoryInputResolution.New -> Category(name = resolution.name, color = resolution.color)
-                }
-                onSave(subscription, requestedCategory)
+                onSave(subscription, category)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -420,47 +446,69 @@ internal fun EditScreen(
                 }
 
                 EditorLabel(stringResource(R.string.editor_category), Modifier.padding(top = 12.dp))
-                Box {
+                var categoryAnchorSize by remember { mutableStateOf(IntSize.Zero) }
+                Box(
+                    Modifier.fillMaxWidth()
+                        .onGloballyPositioned { categoryAnchorSize = it.size }
+                        .testTag("category_name")
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = selectedCategory?.let { "カテゴリ、${it.name}" } ?: categoryNameLabel
+                            this[SemanticsProperties.Role] = Role.Button
+                        }
+                ) {
                     OutlinedTextField(
-                        value = categoryName,
-                        onValueChange = { value ->
-                            categoryName = value
-                            categoryError = validateOptionalName(value).exceptionOrNull()?.message
-                            saveError = false
-                        },
+                        value = selectedCategory?.name.orEmpty(),
+                        onValueChange = {},
+                        readOnly = true,
                         label = null,
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
                         placeholder = { Text(stringResource(R.string.editor_category_hint)) },
-                        trailingIcon = {
-                            IconButton(
-                                onClick = { categoryMenuExpanded = !categoryMenuExpanded },
-                                enabled = categoriesLoaded && !categoryLoadError && !saving,
-                                modifier = Modifier.testTag("category_dropdown"),
-                            ) {
-                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = stringResource(R.string.editor_category_select))
+                        leadingIcon = selectedCategory?.let { { CategoryColorSwatch(it.color) } },
+                        trailingIcon = selectedCategory?.let {
+                            {
+                                IconButton(
+                                    onClick = { categoryId = null; categoryMenuExpanded = false; saveError = false },
+                                    enabled = !saving,
+                                    modifier = Modifier.testTag("category_clear"),
+                                ) { Icon(Icons.Default.Close, contentDescription = stringResource(R.string.category_clear)) }
                             }
                         },
                         colors = inputColors,
                         enabled = categoriesLoaded && !categoryLoadError,
-                        isError = categoryError != null,
-                        supportingText = categoryError?.let { message -> { FieldSupportingText(message, "category_name_error") } },
-                        modifier = Modifier.fillMaxWidth().focusRequester(categoryFocusRequester).testTag("category_name").semantics {
-                            contentDescription = categoryNameLabel
-                            categoryError?.let { message -> error(message); liveRegion = LiveRegionMode.Polite }
-                        },
+                        modifier = Modifier.fillMaxWidth().focusRequester(categoryFocusRequester),
                     )
-                    DropdownMenu(expanded = categoryMenuExpanded, onDismissRequest = { categoryMenuExpanded = false }) {
-                        categories.forEach { category ->
+                    Box(
+                        Modifier.matchParentSize()
+                            .padding(end = if (selectedCategory != null) 56.dp else 0.dp)
+                            .clickable(
+                                enabled = categoriesLoaded && !categoryLoadError && !saving,
+                                role = Role.Button,
+                                onClick = { categoryMenuExpanded = true },
+                            )
+                    )
+                    DropdownMenu(
+                        expanded = categoryMenuExpanded,
+                        onDismissRequest = { categoryMenuExpanded = false },
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = (if (categoryAnchorSize.width > 0) {
+                            Modifier.width(with(LocalDensity.current) { categoryAnchorSize.width.toDp() })
+                        } else Modifier)
+                            .testTag("category_menu")
+                            .semantics { this[UiDesignSemantics.ContainerColorRole] = "surface" },
+                    ) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(stringResource(R.string.category_create_new)) },
+                            onClick = { categoryMenuExpanded = false; onCreateCategory() },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("category_create_new"),
+                        )
+                        categorySelectionOptions(categories).forEach { category ->
                             androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(category.name) },
-                                onClick = { categoryName = category.name; categoryError = null; saveError = false; categoryMenuExpanded = false },
+                                text = { CategoryOptionContent(category) },
+                                onClick = { categoryId = category.id; categoryError = null; saveError = false; categoryMenuExpanded = false },
+                                modifier = Modifier.testTag("category_option_${category.id}").heightIn(min = 48.dp),
                             )
                         }
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(stringResource(R.string.category_none)) },
-                            onClick = { categoryName = ""; categoryError = null; saveError = false; categoryMenuExpanded = false },
-                        )
                     }
                 }
                 when {
@@ -478,31 +526,7 @@ internal fun EditScreen(
                             modifier = Modifier.heightIn(min = 48.dp).testTag("category_retry"),
                         ) { Text(stringResource(R.string.retry)) }
                     }
-                    else -> {
-                        val candidates = filterCategoryCandidates(categories, categoryName)
-                        if (categoryResolution !is CategoryInputResolution.Existing) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                candidates.forEach { candidate ->
-                                    CategoryCandidateRow(
-                                        category = candidate,
-                                        onClick = {
-                                            categoryName = candidate.name
-                                            categoryError = null
-                                            saveError = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        when (val resolution = categoryResolution) {
-                            is CategoryInputResolution.Existing -> SelectedCategoryColor(resolution.category)
-                            is CategoryInputResolution.New -> Unit
-                            CategoryInputResolution.None -> Unit
-                        }
-                    }
+                    else -> Unit
                 }
                 Surface(
                     shape = MaterialTheme.shapes.large,
@@ -554,37 +578,10 @@ internal fun EditScreen(
 }
 
 @Composable
-private fun CategoryCandidateRow(category: Category, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .testTag("category_candidate_${category.id}")
-            .semantics { contentDescription = "${category.name}、${category.color}" }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
+private fun CategoryOptionContent(category: Category) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         CategoryColorSwatch(category.color)
-        Text(category.name, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun SelectedCategoryColor(category: Category) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .testTag("selected_category_color")
-            .semantics { contentDescription = "選択中のカテゴリ、${category.name}、${category.color}。色はカテゴリ画面で変更できます" },
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
-        CategoryColorSwatch(category.color)
-        Text(category.name, modifier = Modifier.weight(1f))
-        Text(stringResource(R.string.category_color_read_only), style = MaterialTheme.typography.bodySmall)
+        Text(category.name)
     }
 }
 

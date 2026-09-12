@@ -54,6 +54,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 
 class MainActivityTest {
@@ -120,7 +121,9 @@ class MainActivityTest {
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithText("サービス名を検索").assertIsDisplayed()
         composeRule.onNodeWithText("無効も表示").assertIsDisplayed()
-        composeRule.onNodeWithText("登録されたサブスクリプションはありません").assertIsDisplayed()
+        composeRule.onNodeWithText("サブスクリプションはありません").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("list_empty_unregistered").assertCountEquals(0)
+        composeRule.onAllNodesWithText("最初の登録を追加").assertCountEquals(0)
     }
 
     @Test
@@ -386,16 +389,15 @@ class MainActivityTest {
         composeRule.onNodeWithTag("cycle_annual").assertIsSelected()
         composeRule.onNodeWithTag("currency_usd").performClick()
         composeRule.onNodeWithTag("currency_usd").assertIsSelected()
-        composeRule.onNodeWithTag("category_name").performTextInput("娯楽")
         composeRule.onNodeWithTag("save_subscription").performClick()
         composeRule.onNodeWithTag("list_heading").assertIsDisplayed()
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("保存しました").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("保存しました").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithContentDescription("新しいサービス、16,000円/年、娯楽、編集可能").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithContentDescription("新しいサービス、16,000円/年、編集可能").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription("新しいサービス、16,000円/年、娯楽、編集可能").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("新しいサービス、16,000円/年、編集可能").assertIsDisplayed()
         composeRule.onNodeWithText("16,000円/年").assertIsDisplayed()
     }
 
@@ -431,14 +433,13 @@ class MainActivityTest {
     }
 
     @Test
-    fun `preset button opens placeholder and category candidates can be selected`() {
+    fun `preset button opens placeholder after selecting a category from the dropdown`() {
         insert(Subscription("既存", BillingCycle.MONTHLY, 100, Currency.JPY, categoryName = "仕事", id = "550e8400-e29b-41d4-a716-446655440010"))
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithText("既存").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_summary").performClick()
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
-        composeRule.onNodeWithTag("category_name").performTextInput("仕")
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("仕事").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("category_name").performClick()
         composeRule.onNodeWithText("仕事").performScrollTo().assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("preset_search_button").performScrollTo().performClick()
         composeRule.onNodeWithText("プリセット検索").assertIsDisplayed()
@@ -610,7 +611,8 @@ class MainActivityTest {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         composeRule.onNodeWithTag("service_name").performTextInput("再生成保持サービス")
         composeRule.onNodeWithTag("amount").performTextInput("1200")
-        composeRule.onNodeWithTag("category_name").performTextInput("保持カテゴリ")
+        composeRule.onNodeWithTag("category_name").performClick()
+        composeRule.onNodeWithText("動画配信").performClick()
         hideSoftwareKeyboard()
         composeRule.onNodeWithTag("cycle_annual").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithTag("currency_usd").performSemanticsAction(SemanticsActions.OnClick)
@@ -623,7 +625,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("edit_heading").assertIsDisplayed()
         composeRule.onNodeWithTag("service_name").assertTextContains("再生成保持サービス")
         composeRule.onNodeWithTag("amount").assertTextContains("1200")
-        composeRule.onNodeWithTag("category_name").assertTextContains("保持カテゴリ")
+        composeRule.onNodeWithText("動画配信").assertIsDisplayed()
         composeRule.onNodeWithTag("cycle_annual").assertIsSelected()
         composeRule.onNodeWithTag("currency_usd").assertIsSelected()
     }
@@ -660,7 +662,11 @@ class MainActivityTest {
         listOf("service_name" to "サービス名", "amount" to "課金額", "category_name" to "カテゴリ").forEach { (tag, label) ->
             val config = composeRule.onNodeWithTag(tag).fetchSemanticsNode().config
             assertEquals(label, config[SemanticsProperties.ContentDescription].joinToString())
-            assertTrue(config.contains(SemanticsProperties.EditableText))
+            if (tag == "category_name") {
+                assertFalse(config.contains(SemanticsProperties.EditableText))
+            } else {
+                assertTrue(config.contains(SemanticsProperties.EditableText))
+            }
         }
         val saveHeight = composeRule.onNodeWithTag("save_subscription").fetchSemanticsNode().boundsInRoot.height
         val density = composeRule.activity.resources.displayMetrics.density

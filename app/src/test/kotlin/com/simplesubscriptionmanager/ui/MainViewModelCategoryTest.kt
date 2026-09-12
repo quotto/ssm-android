@@ -77,6 +77,24 @@ class MainViewModelCategoryTest {
     }
 
     @Test
+    fun `new category save returns generated category including its id`() = runTest(dispatcher) {
+        val rows = MutableStateFlow(emptyList<CategoryEntity>())
+        val dao = RecordingCategoryCrudDao(rows)
+        val file = File.createTempFile("main-view-model-category-result-${UUID.randomUUID()}", ".preferences_pb")
+        val store = PreferenceDataStoreFactory.create(scope = this, produceFile = { file })
+        val viewModel = MainViewModel(
+            SubscriptionRepository(CapturingSubscriptionDao(), dao),
+            PreferencesRepository(store),
+            categoryRepository = CategoryRepository(dao, idGenerator = { "generated-id" }),
+        )
+
+        val result = viewModel.saveCategory(Category(name = "仕事", color = "#42A5F5"))
+
+        assertEquals(Category(id = "generated-id", name = "仕事", color = "#42A5F5"), result.getOrThrow())
+        file.delete()
+    }
+
+    @Test
     fun `category loading error is recoverable without replacing form data source`() = runTest(dispatcher) {
         val categoryDao = RetryCategoryDao()
         val file = File.createTempFile("main-view-model-category-retry-${UUID.randomUUID()}", ".preferences_pb")

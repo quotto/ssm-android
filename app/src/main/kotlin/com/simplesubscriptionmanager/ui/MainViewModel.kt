@@ -124,16 +124,13 @@ class MainViewModel(
             subscriptionsRepository.updateWithCategory(subscription, category)
         }
 
-    suspend fun saveCategory(category: Category): Result<Unit> {
+    suspend fun saveCategory(category: Category): Result<Category> {
         val repository = categoryRepository
             ?: return Result.failure(IllegalStateException("カテゴリを保存できません"))
         return if (category.id.isBlank()) {
-            repository.add(category).fold(
-                onSuccess = { Result.success(Unit) },
-                onFailure = { Result.failure(it) },
-            )
+            repository.add(category)
         } else {
-            repository.update(category)
+            repository.update(category).map { category }
         }
     }
 

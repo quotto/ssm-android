@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -125,8 +127,17 @@ internal fun CategoryManagementScreen(
     Scaffold(
         topBar = { TopAppBar(title = { Text(stringResource(R.string.category_heading)) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAdd, modifier = Modifier.testTag("category_add")) {
-                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.category_add))
+            val addDescription = stringResource(R.string.category_add)
+            FloatingActionButton(
+                onClick = onAdd,
+                shape = CircleShape,
+                modifier = Modifier.offset(y = 8.dp).testTag("category_add").semantics {
+                    contentDescription = addDescription
+                    this[UiDesignSemantics.Shape] = "circle"
+                    this[UiDesignSemantics.VerticalOffsetDp] = 8
+                },
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null)
             }
         },
     ) { padding ->
@@ -142,13 +153,11 @@ internal fun CategoryManagementScreen(
                 Text(stringResource(R.string.category_load_error), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.retry)) }
             }
-            categories.isEmpty() -> Column(
+            categories.isEmpty() -> Box(
                 Modifier.fillMaxSize().padding(padding).padding(24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
+                contentAlignment = Alignment.Center,
             ) {
                 Text(stringResource(R.string.category_empty))
-                Button(onClick = onAdd, modifier = Modifier.padding(top = 16.dp).heightIn(min = 48.dp)) { Text(stringResource(R.string.category_add)) }
             }
             else -> LazyColumn(
                 Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
@@ -234,9 +243,10 @@ private fun CategoryManagementRow(category: Category, onEdit: () -> Unit, onDele
 internal fun CategoryEditorScreen(
     existing: Category?,
     categories: List<Category>,
-    onSave: suspend (Category) -> Result<Unit>,
+    onSave: suspend (Category) -> Result<Category>,
     onSaved: () -> Unit,
     onBack: () -> Unit,
+    onSavedCategory: (Category) -> Unit = {},
 ) {
     var name by rememberSaveable(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
     var color by rememberSaveable(existing?.id) { mutableStateOf(existing?.color ?: DEFAULT_CATEGORY_COLOR) }
@@ -311,6 +321,7 @@ internal fun CategoryEditorScreen(
                         val result = try { onSave(Category(id = existing?.id.orEmpty(), name = normalizedName, color = color)) } catch (error: CancellationException) { throw error }
                         saving = false
                         if (result.isSuccess) {
+                            result.getOrNull()?.let(onSavedCategory)
                             withContext(Dispatchers.Main.immediate) { onSaved() }
                         } else if (result.exceptionOrNull() is DuplicateCategoryNameException) {
                             duplicateSaveError = true

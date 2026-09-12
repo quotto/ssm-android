@@ -4,8 +4,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
@@ -42,11 +44,26 @@ class CategoryManagementScreenTest {
     }
 
     @Test
+    fun emptyCategoryStateUsesOnlyTheCircularFloatingActionButton() {
+        composeRule.setContent {
+            SubscriptionManagerTheme {
+                CategoryManagementScreen(emptyList(), true, false, {}, {}, { Result.success(Unit) }, {}, {})
+            }
+        }
+
+        composeRule.onAllNodesWithTag("category_add").assertCountEquals(1)
+        composeRule.onNodeWithText("カテゴリを追加").assertDoesNotExist()
+        val fab = composeRule.onNodeWithTag("category_add").fetchSemanticsNode()
+        assertEquals("circle", fab.config[UiDesignSemantics.Shape])
+        assertEquals(8, fab.config[UiDesignSemantics.VerticalOffsetDp])
+    }
+
+    @Test
     fun editorRejectsDuplicateAndSavesSelectedColor() {
         var saved: Category? = null
         composeRule.setContent {
             SubscriptionManagerTheme {
-                CategoryEditorScreen(null, categories, { saved = it; Result.success(Unit) }, {}, {})
+                CategoryEditorScreen(null, categories, { saved = it; Result.success(it) }, {}, {})
             }
         }
 
@@ -66,7 +83,7 @@ class CategoryManagementScreenTest {
     fun editorUsesSurfaceForInputAndDoesNotDisplayColorCodes() {
         composeRule.setContent {
             SubscriptionManagerTheme {
-                CategoryEditorScreen(null, categories, { Result.success(Unit) }, {}, {})
+                CategoryEditorScreen(null, categories, { Result.success(Category("追加", "#42A5F5", "new")) }, {}, {})
             }
         }
 
@@ -83,7 +100,7 @@ class CategoryManagementScreenTest {
     fun editorDistributesColorSwatchesWithEqualHorizontalSpacing() {
         composeRule.setContent {
             SubscriptionManagerTheme {
-                CategoryEditorScreen(null, categories, { Result.success(Unit) }, {}, {})
+                CategoryEditorScreen(null, categories, { Result.success(Category("追加", "#42A5F5", "new")) }, {}, {})
             }
         }
 

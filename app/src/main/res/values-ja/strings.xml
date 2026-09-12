@@ -7,7 +7,6 @@
     <string name="summary_icon">合</string>
     <string name="list_icon">一</string>
     <string name="add_icon">＋</string>
-    <string name="first_add_subscription">最初の登録を追加</string>
     <string name="clear_search">検索条件をクリア</string>
     <string name="empty_filter_hint">検索条件を変更してください</string>
     <string name="more_actions">その他の操作</string>
@@ -84,8 +83,7 @@
     <string name="toggle_unselected_accessibility">%1$s、未選択。タップで選択</string>
     <string name="status">ステータス</string>
     <string name="active">有効</string>
-    <string name="empty_subscriptions">登録されたサブスクリプションはありません</string>
-    <string name="list_empty_unregistered">登録はまだありません</string>
+    <string name="empty_subscriptions">サブスクリプションはありません</string>
     <string name="list_empty_filter">条件に一致するサブスクリプションはありません</string>
     <string name="list_loading">サブスクリプションを読み込んでいます</string>
     <string name="summary_loading">サマリーを読み込んでいます</string>
@@ -123,8 +121,10 @@
     <string name="editor_cycle">請求サイクル</string>
     <string name="editor_amount">課金額</string>
     <string name="editor_category">カテゴリ</string>
-    <string name="editor_category_hint">カテゴリを選択・入力（任意）</string>
+    <string name="editor_category_hint">カテゴリを選択（任意）</string>
     <string name="editor_category_select">カテゴリを選択</string>
+    <string name="category_create_new">新規作成</string>
+    <string name="category_clear">カテゴリの選択を解除</string>
     <string name="editor_status_active">現在有効</string>
     <string name="editor_status_inactive">現在無効</string>
 </resources>

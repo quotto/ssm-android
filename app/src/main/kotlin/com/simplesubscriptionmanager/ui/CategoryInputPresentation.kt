@@ -14,47 +14,35 @@ data class CategoryColorOption(
     val isDefault: Boolean = false,
 )
 
+/** Categories that can be selected in subscription forms. The empty state is
+ * represented by a null selected ID, so it is intentionally not an option. */
+fun categorySelectionOptions(categories: List<Category>): List<Category> =
+    categories.filter { it.id.isNotBlank() }
+        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+
+/** Resolves a preset category without creating or guessing a category. */
+fun resolvePresetCategoryId(categories: List<Category>, categoryName: String): String? =
+    categories.firstOrNull { it.name == categoryName }?.id
+
+fun resolveInitialCategoryId(
+    categories: List<Category>,
+    presetCategoryName: String?,
+    existingCategoryId: String?,
+    existingCategoryName: String?,
+): String? = if (presetCategoryName != null) {
+    resolvePresetCategoryId(categories, presetCategoryName)
+} else {
+    // Keep the foreign key while the Flow is loading (or after a transient
+    // load failure); the UI can resolve it as soon as the master emits it.
+    existingCategoryId ?: existingCategoryName?.let { resolvePresetCategoryId(categories, it) }
+}
+
 val CATEGORY_COLOR_OPTIONS = CATEGORY_COLORS.zip(
     listOf(
         "レッド", "ピンク", "パープル", "インディゴ", "ブルー", "シアン",
         "ティール", "グリーン", "ライム", "イエロー", "オレンジ", "ブラウン",
     ),
 ) { hex, name -> CategoryColorOption(hex, name, hex == DEFAULT_CATEGORY_COLOR) }
-
-sealed interface CategoryInputResolution {
-    val showsNewCategoryPalette: Boolean
-
-    data object None : CategoryInputResolution {
-        override val showsNewCategoryPalette = false
-    }
-
-    data class Existing(val category: Category) : CategoryInputResolution {
-        override val showsNewCategoryPalette = false
-    }
-
-    data class New(val name: String, val color: String) : CategoryInputResolution {
-        override val showsNewCategoryPalette = false
-    }
-}
-
-fun filterCategoryCandidates(categories: List<Category>, query: String): List<Category> {
-    val normalized = query.trimEnd()
-    if (normalized.isBlank()) return emptyList()
-    return categories
-        .filter { it.name.contains(normalized, ignoreCase = true) }
-        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-}
-
-fun resolveCategoryInput(
-    categories: List<Category>,
-    input: String,
-): CategoryInputResolution {
-    val normalized = input.trimEnd()
-    if (normalized.isBlank()) return CategoryInputResolution.None
-    val existing = categories.firstOrNull { it.name == normalized }
-    return existing?.let(CategoryInputResolution::Existing)
-        ?: CategoryInputResolution.New(normalized, DEFAULT_CATEGORY_COLOR)
-}
 
 fun parseCategoryColor(hex: String): Color? {
     if (!hex.matches(Regex("#[0-9A-Fa-f]{6}"))) return null
