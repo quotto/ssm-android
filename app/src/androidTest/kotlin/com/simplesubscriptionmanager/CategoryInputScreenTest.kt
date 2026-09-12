@@ -1,5 +1,7 @@
 package com.simplesubscriptionmanager
 
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -8,11 +10,13 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.simplesubscriptionmanager.domain.Category
 import com.simplesubscriptionmanager.domain.DEFAULT_CATEGORY_COLOR
+import com.simplesubscriptionmanager.domain.Status
 import com.simplesubscriptionmanager.domain.Subscription
 import com.simplesubscriptionmanager.domain.BillingCycle
 import com.simplesubscriptionmanager.domain.Currency
@@ -53,14 +57,38 @@ class CategoryInputScreenTest {
     }
 
     @Test
+    fun newSubscriptionCanBeSavedInactive() {
+        var saved: Subscription? = null
+        showEditor { subscription, _ -> saved = subscription; Result.success(Unit) }
+        composeRule.onNodeWithTag("status_toggle").performScrollTo().assertIsOn().performClick().assertIsOff()
+        composeRule.onNodeWithTag("service_name").performScrollTo().performTextInput("Inactive service")
+        composeRule.onNodeWithTag("amount").performScrollTo().performTextInput("100")
+        composeRule.onNodeWithTag("save_subscription").performClick()
+        composeRule.waitForIdle()
+        assertEquals(Status.INACTIVE, saved?.status)
+    }
+
+    @Test
+    fun categoryDropdownSelectsAndClearsExistingCategory() {
+        showEditor()
+        composeRule.onNodeWithTag("category_dropdown").performClick()
+        composeRule.onNodeWithText("動画配信").performClick()
+        composeRule.onNodeWithTag("category_name").assertTextContains("動画配信")
+        composeRule.onNodeWithTag("category_dropdown").performClick()
+        composeRule.onNodeWithText("カテゴリなし").performClick()
+        composeRule.onNodeWithTag("category_name").assertTextContains("")
+        composeRule.onAllNodesWithTag("selected_category_color").assertCountEquals(0)
+    }
+
+    @Test
     fun existingCategoryCanBeSearchedAndShowsReadOnlyColorWithoutPalette() {
         showEditor()
 
         composeRule.onNodeWithTag("category_name").performTextInput("動画")
-        composeRule.onNodeWithTag("category_candidate_video").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("category_candidate_video").performScrollTo().assertIsDisplayed().performClick()
 
         composeRule.onNodeWithTag("category_name").assertTextContains("動画配信")
-        composeRule.onNodeWithTag("selected_category_color").assertIsDisplayed()
+        composeRule.onNodeWithTag("selected_category_color").performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithTag("new_category_palette").assertCountEquals(0)
     }
 

@@ -16,12 +16,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,13 +30,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,14 +46,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBar
@@ -66,13 +59,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.MaterialTheme
@@ -95,14 +83,10 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.error
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -110,7 +94,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -126,38 +109,27 @@ import com.simplesubscriptionmanager.data.SubscriptionRepository
 import com.simplesubscriptionmanager.domain.Status
 import com.simplesubscriptionmanager.domain.Subscription
 import com.simplesubscriptionmanager.domain.Category
-import com.simplesubscriptionmanager.domain.DEFAULT_CATEGORY_COLOR
 import com.simplesubscriptionmanager.domain.categoryListBackgroundColor
 import com.simplesubscriptionmanager.domain.BillingCycle
 import com.simplesubscriptionmanager.domain.Currency
 import com.simplesubscriptionmanager.domain.SummaryCategoryChartItem
-import com.simplesubscriptionmanager.domain.SummaryCategoryItem
 import com.simplesubscriptionmanager.domain.SummaryChartItem
-import com.simplesubscriptionmanager.domain.SummaryPeriod
 import com.simplesubscriptionmanager.domain.chartItems
 import com.simplesubscriptionmanager.domain.annualAmountYenExact
 import com.simplesubscriptionmanager.domain.monthlyAmountYenExact
-import com.simplesubscriptionmanager.domain.validateAmount
-import com.simplesubscriptionmanager.domain.validateName
-import com.simplesubscriptionmanager.domain.validateOptionalName
 import com.simplesubscriptionmanager.ui.filterSubscriptions
 import com.simplesubscriptionmanager.ui.filterPresets
 import com.simplesubscriptionmanager.ui.availablePresetCycles
 import com.simplesubscriptionmanager.ui.composePresetServiceName
 import com.simplesubscriptionmanager.ui.presetPrice
 import com.simplesubscriptionmanager.ui.MainViewModel
-import com.simplesubscriptionmanager.ui.CategoryInputResolution
-import com.simplesubscriptionmanager.ui.filterCategoryCandidates
-import com.simplesubscriptionmanager.ui.resolveCategoryInput
 import com.simplesubscriptionmanager.ui.parseCategoryColor
 import com.simplesubscriptionmanager.ui.categoryContentColor
 import com.simplesubscriptionmanager.network.FirebaseAnonymousAuthProvider
 import com.simplesubscriptionmanager.network.PresetApiClient
 import com.simplesubscriptionmanager.sync.PresetSynchronizer
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 import java.math.BigInteger
 import java.util.Locale
@@ -336,7 +308,7 @@ fun SubscriptionManagerApp(
         NavHost(
             navController = navController,
             startDestination = Destinations.LIST,
-            modifier = Modifier.padding(padding),
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
             enterTransition = {
                 if (targetState.destination.route == Destinations.EDIT || targetState.destination.route == Destinations.EDIT_WITH_ID) EnterTransition.None else fadeIn()
             },
@@ -864,14 +836,9 @@ private fun ListScreen(
                         }
                     },
                     singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.background,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.background,
-                        disabledContainerColor = MaterialTheme.colorScheme.background,
-                        errorContainerColor = MaterialTheme.colorScheme.background,
-                    ),
+                    colors = appOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth().testTag("search_service").semantics {
-                        this[UiDesignSemantics.ContainerColorRole] = "background"
+                        this[UiDesignSemantics.ContainerColorRole] = "surface"
                         this[UiDesignSemantics.Shape] = "rounded"
                     },
                     shape = MaterialTheme.shapes.medium,
@@ -1168,473 +1135,6 @@ private fun DeleteConfirmationDialog(
 }
 
 @Composable
-private fun RowScope.RectangularChoiceToggle(
-    label: String,
-    selected: Boolean,
-    tag: String,
-    accessibilityDescription: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-        shadowElevation = if (selected) 1.dp else 0.dp,
-        modifier = Modifier.weight(1f),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable(role = Role.RadioButton, onClick = onClick)
-                .testTag(tag)
-                .semantics {
-                    this.selected = selected
-                    contentDescription = accessibilityDescription
-                    this[UiDesignSemantics.Shape] = "rectangle"
-                },
-            contentAlignment = androidx.compose.ui.Alignment.Center,
-        ) {
-            Text(
-                label,
-                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
-internal fun EditScreen(
-    existing: Subscription?,
-    categories: List<Category>,
-    categoriesLoaded: Boolean = true,
-    categoryLoadError: Boolean = false,
-    presetSelection: PresetSelection?,
-    onSave: suspend (Subscription, Category?) -> Result<Unit>,
-    onSaveSuccess: () -> Unit,
-    onPreset: () -> Unit,
-    onBack: () -> Unit,
-    onRetryCategories: () -> Unit = {},
-) {
-    val presetSelectDescription = stringResource(R.string.preset_select)
-    val backDescription = stringResource(R.string.back)
-    val serviceNameLabel = stringResource(R.string.service_name)
-    val amountLabel = stringResource(R.string.amount)
-    val categoryNameLabel = stringResource(R.string.category_name)
-    val initialServiceName = presetSelection?.serviceName ?: existing?.serviceName.orEmpty()
-    val initialAmount = presetSelection?.amount?.toString() ?: existing?.amount?.toString().orEmpty()
-    val initialCategoryName = presetSelection?.categoryName ?: existing?.categoryName.orEmpty()
-    val initialCycle = presetSelection?.billingCycle?.name ?: existing?.billingCycle?.name ?: BillingCycle.MONTHLY.name
-    val initialCurrency = presetSelection?.currency?.name ?: existing?.currency?.name ?: Currency.JPY.name
-    val formKey = existing?.id ?: "new-registration"
-    val presetKey = presetSelection?.key ?: "no-preset"
-    var serviceName by rememberSaveable(formKey, presetKey) { mutableStateOf(initialServiceName) }
-    var amountText by rememberSaveable(formKey, presetKey) { mutableStateOf(initialAmount) }
-    var categoryName by rememberSaveable(formKey, presetKey) { mutableStateOf(initialCategoryName) }
-    var cycle by rememberSaveable(formKey, presetKey) { mutableStateOf(initialCycle) }
-    var currency by rememberSaveable(formKey, presetKey) { mutableStateOf(initialCurrency) }
-    var status by rememberSaveable(existing?.id) { mutableStateOf(existing?.status?.name ?: Status.ACTIVE.name) }
-    var serviceError by rememberSaveable(existing?.id) { mutableStateOf<String?>(null) }
-    var amountError by rememberSaveable(existing?.id) { mutableStateOf<String?>(null) }
-    var categoryError by rememberSaveable(existing?.id) { mutableStateOf<String?>(null) }
-    var saveError by rememberSaveable(existing?.id) { mutableStateOf(false) }
-    var saving by remember(existing?.id) { mutableStateOf(false) }
-    var focusField by remember { mutableStateOf<String?>(null) }
-    val scrollState = rememberScrollState()
-    val coroutineScope = rememberCoroutineScope()
-    val serviceFocusRequester = remember { FocusRequester() }
-    val amountFocusRequester = remember { FocusRequester() }
-    val categoryFocusRequester = remember { FocusRequester() }
-    val initialForm = listOf(
-        existing?.serviceName.orEmpty(),
-        existing?.amount?.toString().orEmpty(),
-        existing?.categoryName.orEmpty(),
-        existing?.billingCycle?.name ?: BillingCycle.MONTHLY.name,
-        existing?.currency?.name ?: Currency.JPY.name,
-        existing?.status?.name ?: Status.ACTIVE.name,
-    )
-    val currentForm = listOf(serviceName, amountText, categoryName, cycle, currency, status)
-    val isDirty = currentForm != initialForm
-    val categoryResolution = resolveCategoryInput(categories, categoryName)
-    val categoryReady = categoryName.trimEnd().isBlank() || (categoriesLoaded && !categoryLoadError)
-    val currentInputValid = validateName(serviceName).isSuccess &&
-        validateAmount(amountText).isSuccess &&
-        validateOptionalName(categoryName).isSuccess && categoryReady
-
-    LaunchedEffect(focusField) {
-        focusField?.let { field ->
-            withFrameNanos { }
-            when (field) {
-                "service" -> serviceFocusRequester.requestFocus()
-                "amount" -> amountFocusRequester.requestFocus()
-                "category" -> categoryFocusRequester.requestFocus()
-            }
-            focusField = null
-        }
-    }
-
-    LaunchedEffect(presetSelection?.key) {
-        presetSelection?.let { selection ->
-            serviceName = selection.serviceName
-            amountText = selection.amount.toString()
-            categoryName = selection.categoryName
-            cycle = selection.billingCycle.name
-            currency = selection.currency.name
-        }
-    }
-
-    fun save() {
-        val validatedService = validateName(serviceName)
-        val validatedAmount = validateAmount(amountText)
-        val validatedCategory = validateOptionalName(categoryName)
-        serviceError = validatedService.exceptionOrNull()?.message
-        amountError = validatedAmount.exceptionOrNull()?.message
-        categoryError = validatedCategory.exceptionOrNull()?.message
-        saveError = false
-        focusField = when {
-            validatedService.isFailure -> "service"
-            validatedAmount.isFailure -> "amount"
-            validatedCategory.isFailure -> "category"
-            else -> null
-        }
-        if (!isDirty || validatedService.isFailure || validatedAmount.isFailure || validatedCategory.isFailure) return
-        val subscription = Subscription(
-            serviceName = validatedService.getOrThrow(),
-            billingCycle = BillingCycle.valueOf(cycle),
-            amount = validatedAmount.getOrThrow(),
-            currency = Currency.valueOf(currency),
-            categoryName = when (val resolution = categoryResolution) {
-                CategoryInputResolution.None -> null
-                is CategoryInputResolution.Existing -> resolution.category.name
-                is CategoryInputResolution.New -> resolution.name
-            },
-            categoryId = (categoryResolution as? CategoryInputResolution.Existing)?.category?.id,
-            categoryColor = when (val resolution = categoryResolution) {
-                CategoryInputResolution.None -> null
-                is CategoryInputResolution.Existing -> resolution.category.color
-                is CategoryInputResolution.New -> resolution.color
-            },
-            status = Status.valueOf(status),
-            id = existing?.id.orEmpty(),
-        )
-        saving = true
-        coroutineScope.launch {
-            val result = try {
-                val requestedCategory = when (val resolution = categoryResolution) {
-                    CategoryInputResolution.None -> null
-                    is CategoryInputResolution.Existing -> resolution.category
-                    is CategoryInputResolution.New -> Category(name = resolution.name, color = resolution.color)
-                }
-                onSave(subscription, requestedCategory)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                Result.failure(error)
-            }
-            withContext(Dispatchers.Main.immediate) {
-                saving = false
-                if (result.isSuccess) {
-                    onSaveSuccess()
-                } else {
-                    saveError = true
-                }
-            }
-        }
-    }
-
-    Scaffold(
-        // The app-level Scaffold already applies system bars. This nested Scaffold
-        // only needs to contribute its TopAppBar height to innerPadding.
-        contentWindowInsets = WindowInsets(0),
-        topBar = {
-            CenterAlignedTopAppBar(
-                modifier = Modifier.testTag("edit_top_bar").semantics {
-                    this[UiDesignSemantics.ContainerColorRole] = "background"
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack, enabled = !saving, modifier = Modifier.semantics { contentDescription = backDescription }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                    }
-                },
-                title = {
-                    Text(
-                        stringResource(if (existing == null) R.string.new_registration else R.string.edit_registration),
-                        modifier = Modifier.testTag("edit_heading"),
-                    )
-                },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
-        },
-    ) { innerPadding ->
-            Column(Modifier.fillMaxSize().padding(innerPadding).imePadding()) {
-            if (saveError) {
-                ErrorMessage(
-                    stringResource(R.string.save_error),
-                    "save_error",
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                )
-            }
-            Column(
-                Modifier.weight(1f).verticalScroll(scrollState).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val inputColors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    disabledContainerColor = MaterialTheme.colorScheme.surface,
-                    errorContainerColor = MaterialTheme.colorScheme.surface,
-                )
-                val unchangedCategoryInputColors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.background,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.background,
-                    disabledContainerColor = MaterialTheme.colorScheme.background,
-                    errorContainerColor = MaterialTheme.colorScheme.background,
-                )
-                Text(stringResource(R.string.service_name), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.Top) {
-                    OutlinedTextField(
-                        value = serviceName,
-                        onValueChange = { serviceName = it; serviceError = validateName(it).exceptionOrNull()?.message; saveError = false },
-                        label = null,
-                        colors = inputColors,
-                        isError = serviceError != null,
-                        supportingText = { FieldSupportingText(serviceError, "service_name_error") },
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.weight(1f).focusRequester(serviceFocusRequester).testTag("service_name").semantics {
-                            contentDescription = serviceNameLabel
-                            this[UiDesignSemantics.Shape] = "rounded"
-                            this[UiDesignSemantics.ContainerColorRole] = "surface"
-                            serviceError?.let { message -> error(message); liveRegion = LiveRegionMode.Polite }
-                        },
-                    )
-                    IconButton(
-                        onClick = onPreset,
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("preset_search_button").semantics { contentDescription = presetSelectDescription },
-                    ) { Icon(Icons.Default.Search, contentDescription = null) }
-                }
-
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.currency), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                        Row(
-                            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium).padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            RectangularChoiceToggle(
-                                label = stringResource(R.string.jpy),
-                                selected = currency == Currency.JPY.name,
-                                tag = "currency_jpy",
-                                accessibilityDescription = if (currency == Currency.JPY.name) {
-                                    stringResource(R.string.currency_toggle_accessibility, stringResource(R.string.jpy), stringResource(R.string.usd))
-                                } else {
-                                    stringResource(R.string.toggle_unselected_accessibility, stringResource(R.string.jpy))
-                                },
-                                onClick = { currency = if (currency == Currency.JPY.name) Currency.USD.name else Currency.JPY.name },
-                            )
-                            RectangularChoiceToggle(
-                                label = stringResource(R.string.usd),
-                                selected = currency == Currency.USD.name,
-                                tag = "currency_usd",
-                                accessibilityDescription = if (currency == Currency.USD.name) {
-                                    stringResource(R.string.currency_toggle_accessibility, stringResource(R.string.usd), stringResource(R.string.jpy))
-                                } else {
-                                    stringResource(R.string.toggle_unselected_accessibility, stringResource(R.string.usd))
-                                },
-                                onClick = { currency = if (currency == Currency.USD.name) Currency.JPY.name else Currency.USD.name },
-                            )
-                        }
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.billing_cycle), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                        Row(
-                            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium).padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            RectangularChoiceToggle(
-                                label = stringResource(R.string.monthly),
-                                selected = cycle == BillingCycle.MONTHLY.name,
-                                tag = "cycle_monthly",
-                                accessibilityDescription = if (cycle == BillingCycle.MONTHLY.name) {
-                                    stringResource(R.string.billing_cycle_toggle_accessibility, stringResource(R.string.monthly), stringResource(R.string.annual))
-                                } else {
-                                    stringResource(R.string.toggle_unselected_accessibility, stringResource(R.string.monthly))
-                                },
-                                onClick = { cycle = if (cycle == BillingCycle.MONTHLY.name) BillingCycle.ANNUAL.name else BillingCycle.MONTHLY.name },
-                            )
-                            RectangularChoiceToggle(
-                                label = stringResource(R.string.annual),
-                                selected = cycle == BillingCycle.ANNUAL.name,
-                                tag = "cycle_annual",
-                                accessibilityDescription = if (cycle == BillingCycle.ANNUAL.name) {
-                                    stringResource(R.string.billing_cycle_toggle_accessibility, stringResource(R.string.annual), stringResource(R.string.monthly))
-                                } else {
-                                    stringResource(R.string.toggle_unselected_accessibility, stringResource(R.string.annual))
-                                },
-                                onClick = { cycle = if (cycle == BillingCycle.ANNUAL.name) BillingCycle.MONTHLY.name else BillingCycle.ANNUAL.name },
-                            )
-                        }
-                    }
-                }
-
-                Text(stringResource(R.string.amount), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                Column(Modifier.fillMaxWidth().then(if (amountError != null) Modifier.testTag("amount_error") else Modifier)) {
-                    OutlinedTextField(
-                        value = amountText,
-                        onValueChange = { amountText = it; amountError = validateAmount(it).exceptionOrNull()?.message; saveError = false },
-                        label = null,
-                        leadingIcon = { Text(if (currency == Currency.JPY.name) "￥" else "$", color = MaterialTheme.colorScheme.onSurface) },
-                        trailingIcon = { Text(if (cycle == BillingCycle.MONTHLY.name) "/月" else "/年", color = MaterialTheme.colorScheme.onSurface) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = inputColors,
-                        isError = amountError != null,
-                        supportingText = { FieldSupportingText(amountError, "amount_error_supporting") },
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth().focusRequester(amountFocusRequester).testTag("amount").semantics {
-                            contentDescription = amountLabel
-                            this[UiDesignSemantics.Shape] = "rounded"
-                            this[UiDesignSemantics.ContainerColorRole] = "surface"
-                            amountError?.let { message -> error(message); liveRegion = LiveRegionMode.Polite }
-                        },
-                    )
-                }
-
-                Text(stringResource(R.string.category_name), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                TextField(
-                    value = categoryName,
-                    onValueChange = { value ->
-                        categoryName = value
-                        categoryError = validateOptionalName(value).exceptionOrNull()?.message
-                        saveError = false
-                    },
-                    label = null,
-                    colors = unchangedCategoryInputColors,
-                    enabled = categoriesLoaded && !categoryLoadError,
-                    isError = categoryError != null,
-                    supportingText = { FieldSupportingText(categoryError, "category_name_error") },
-                    modifier = Modifier.fillMaxWidth().focusRequester(categoryFocusRequester).testTag("category_name").semantics {
-                        contentDescription = categoryNameLabel
-                        categoryError?.let { message -> error(message); liveRegion = LiveRegionMode.Polite }
-                    },
-                )
-                when {
-                    !categoriesLoaded -> LoadingState(
-                        message = stringResource(R.string.category_loading),
-                        tag = "category_loading",
-                    )
-                    categoryLoadError -> {
-                        ErrorMessage(
-                            message = stringResource(R.string.category_load_error),
-                            tag = "category_load_error",
-                        )
-                        TextButton(
-                            onClick = onRetryCategories,
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("category_retry"),
-                        ) { Text(stringResource(R.string.retry)) }
-                    }
-                    else -> {
-                        val candidates = filterCategoryCandidates(categories, categoryName)
-                        if (categoryResolution !is CategoryInputResolution.Existing) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                candidates.forEach { candidate ->
-                                    CategoryCandidateRow(
-                                        category = candidate,
-                                        onClick = {
-                                            categoryName = candidate.name
-                                            categoryError = null
-                                            saveError = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        when (val resolution = categoryResolution) {
-                            is CategoryInputResolution.Existing -> SelectedCategoryColor(resolution.category)
-                            is CategoryInputResolution.New -> Unit
-                            CategoryInputResolution.None -> Unit
-                        }
-                    }
-                }
-                if (existing != null) {
-                    Text(stringResource(R.string.status), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        SegmentedButton(status == Status.ACTIVE.name, { status = Status.ACTIVE.name }, SegmentedButtonDefaults.itemShape(0, 2), Modifier.testTag("status_active")) { Text(stringResource(R.string.active)) }
-                        SegmentedButton(status == Status.INACTIVE.name, { status = Status.INACTIVE.name }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.testTag("status_inactive")) { Text(stringResource(R.string.inactive)) }
-                    }
-                }
-            }
-            Column(
-                Modifier.fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .testTag("edit_save_footer")
-                    .semantics { this[UiDesignSemantics.ContainerColorRole] = "background" },
-            ) {
-                Button(
-                    onClick = ::save,
-                    enabled = !saving && isDirty && currentInputValid,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 48.dp).testTag("save_subscription"),
-                ) {
-                    if (saving) CircularProgressIndicator(modifier = Modifier.height(20.dp), strokeWidth = 2.dp)
-                    else Text(stringResource(R.string.save))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoryCandidateRow(category: Category, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .testTag("category_candidate_${category.id}")
-            .semantics { contentDescription = "${category.name}、${category.color}" }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
-        CategoryColorSwatch(category.color)
-        Text(category.name, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun SelectedCategoryColor(category: Category) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .testTag("selected_category_color")
-            .semantics { contentDescription = "選択中のカテゴリ、${category.name}、${category.color}。色はカテゴリ画面で変更できます" },
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
-        CategoryColorSwatch(category.color)
-        Text(category.name, modifier = Modifier.weight(1f))
-        Text(stringResource(R.string.category_color_read_only), style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@Composable
-private fun CategoryColorSwatch(hex: String) {
-    Box(
-        Modifier
-            .sizeIn(minWidth = 24.dp, minHeight = 24.dp)
-            .background(Color(android.graphics.Color.parseColor(hex)), androidx.compose.foundation.shape.CircleShape)
-            .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
-            .clearAndSetSemantics { },
-    )
-}
-
-@Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun LoadingEditScreen(onBack: () -> Unit) {
     val backDescription = stringResource(R.string.back)
@@ -1665,44 +1165,6 @@ private fun EditNotFoundScreen(onBack: () -> Unit) {
         TextButton(onClick = onBack, modifier = Modifier.testTag("edit_not_found_back")) {
             Text(stringResource(R.string.back))
         }
-    }
-}
-
-@Composable
-private fun ErrorMessage(message: String, tag: String, modifier: Modifier = Modifier) {
-    Text(
-        message,
-        color = MaterialTheme.colorScheme.error,
-        modifier = modifier.testTag(tag).semantics {
-            error(message)
-            liveRegion = LiveRegionMode.Polite
-        },
-    )
-}
-
-@Composable
-private fun FieldSupportingText(message: String?, tag: String) {
-    if (message != null) {
-        Text(
-            message,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.testTag(tag).semantics {
-                error(message)
-                liveRegion = LiveRegionMode.Polite
-            },
-        )
-    }
-}
-
-@Composable
-private fun LoadingState(message: String, tag: String) {
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-    ) {
-        CircularProgressIndicator(modifier = Modifier.height(24.dp))
-        Text(message, modifier = Modifier.testTag(tag))
     }
 }
 
@@ -1747,7 +1209,7 @@ private fun PresetSearchScreen(
             Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TextField(
+            OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 label = { Text(stringResource(R.string.preset_search_hint)) },
@@ -1760,14 +1222,10 @@ private fun PresetSearchScreen(
                     }
                 },
                 singleLine = true,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.background,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.background,
-                    disabledContainerColor = MaterialTheme.colorScheme.background,
-                    errorContainerColor = MaterialTheme.colorScheme.background,
-                ),
+                colors = appOutlinedFieldColors(),
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth().testTag("preset_search_field").semantics {
-                    this[UiDesignSemantics.ContainerColorRole] = "background"
+                    this[UiDesignSemantics.ContainerColorRole] = "surface"
                 },
             )
             FilterChip(
