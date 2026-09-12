@@ -1,9 +1,7 @@
 package com.simplesubscriptionmanager.ui
 
 import com.simplesubscriptionmanager.domain.Category
-import com.simplesubscriptionmanager.domain.DEFAULT_CATEGORY_COLOR
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,38 +13,37 @@ class CategoryInputPresentationTest {
     )
 
     @Test
-    fun `candidates are partial case insensitive matches in name order`() {
-        val english = categories + Category(id = "tool", name = "AI Tools", color = "#42A5F5")
-
-        assertEquals(
-            listOf("AI Tools", "AIアシスタント"),
-            filterCategoryCandidates(english, "ai").map(Category::name),
-        )
-        assertTrue(filterCategoryCandidates(categories, "").isEmpty())
-    }
-
-    @Test
-    fun `exact existing name resolves to existing category and hides palette`() {
-        val result = resolveCategoryInput(categories, "動画配信")
-
-        assertEquals(CategoryInputResolution.Existing(categories.first()), result)
-        assertFalse(result.showsNewCategoryPalette)
-    }
-
-    @Test
-    fun `new non blank name always resolves using default color without palette`() {
-        val result = resolveCategoryInput(categories, "仕事 ")
-
-        assertEquals(CategoryInputResolution.New("仕事", DEFAULT_CATEGORY_COLOR), result)
-        assertFalse(result.showsNewCategoryPalette)
-    }
-
-    @Test
-    fun `blank input resolves to no category and standard palette is fixed`() {
-        assertEquals(CategoryInputResolution.None, resolveCategoryInput(categories, "  "))
+    fun `standard palette contains twelve unique colors`() {
         assertEquals(12, CATEGORY_COLOR_OPTIONS.size)
-        assertEquals(DEFAULT_CATEGORY_COLOR, CATEGORY_COLOR_OPTIONS.single { it.isDefault }.hex)
+        assertTrue(CATEGORY_COLOR_OPTIONS.single { it.isDefault }.isDefault)
         assertEquals(CATEGORY_COLOR_OPTIONS.size, CATEGORY_COLOR_OPTIONS.map { it.hex }.distinct().size)
         assertTrue(CATEGORY_COLOR_OPTIONS.none { it.name.startsWith("パステル") })
+    }
+
+    @Test
+    fun `selection options are sorted by name and do not contain an uncategorized option`() {
+        assertEquals(
+            listOf("AIアシスタント", "動画配信", "音楽"),
+            categorySelectionOptions(categories).map { it.name },
+        )
+        assertTrue(categorySelectionOptions(categories).all { it.id.isNotBlank() })
+    }
+
+    @Test
+    fun `preset category resolves only an exact existing name`() {
+        assertEquals("video", resolvePresetCategoryId(categories, "動画配信"))
+        assertEquals(null, resolvePresetCategoryId(categories, "動画"))
+        assertEquals(null, resolvePresetCategoryId(categories, ""))
+    }
+
+    @Test
+    fun `unmatched preset does not fall back to existing category`() {
+        assertEquals(null, resolveInitialCategoryId(categories, "unknown", "video", "動画配信"))
+        assertEquals("video", resolveInitialCategoryId(categories, null, "video", "動画配信"))
+    }
+
+    @Test
+    fun `existing category ID is retained while category master is delayed or missing`() {
+        assertEquals("stale-id", resolveInitialCategoryId(categories, null, "stale-id", "旧カテゴリ"))
     }
 }

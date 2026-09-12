@@ -7,8 +7,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -23,6 +25,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.simplesubscriptionmanager.data.AppDatabase
 import com.simplesubscriptionmanager.data.CategoryRepository
 import com.simplesubscriptionmanager.data.PreferencesRepository
+import com.simplesubscriptionmanager.data.PresetRepository
 import com.simplesubscriptionmanager.data.SubscriptionRepository
 import com.simplesubscriptionmanager.ui.MainViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +64,7 @@ class CategoryFeatureE2ETest {
         viewModel = MainViewModel(
             subscriptionsRepository = SubscriptionRepository(database),
             preferencesRepository = preferences,
+            presetReader = PresetRepository(database),
             categoryRepository = CategoryRepository(database.categoryDao()),
         )
         composeRule.setContent {
@@ -83,6 +87,7 @@ class CategoryFeatureE2ETest {
         composeRule.onNodeWithText("動画配信").assertIsDisplayed()
 
         composeRule.onNodeWithTag("category_add").performClick()
+        composeRule.onAllNodesWithTag("bottom_navigation").assertCountEquals(0)
         composeRule.onNodeWithTag("category_editor_name").performTextInput("開発")
         composeRule.onNodeWithTag("category_editor_color_#FFA726").performScrollTo().performClick()
         composeRule.onNodeWithTag("category_editor_color_#FFA726").assertIsSelected()
@@ -98,10 +103,10 @@ class CategoryFeatureE2ETest {
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("service_name").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithTag("service_name").performTextInput("IDE")
         composeRule.onNodeWithTag("amount").performTextInput("1200")
-        composeRule.onNodeWithTag("category_name").performTextInput("開")
         val assignedCategoryId = runBlocking { database.categoryDao().findByName("開発")!!.id }
-        composeRule.onNodeWithTag("category_candidate_$assignedCategoryId").performScrollTo().assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("category_name").assertTextContains("開発")
+        composeRule.onNodeWithTag("category_name").performClick()
+        composeRule.onNodeWithTag("category_option_$assignedCategoryId").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("カテゴリ、開発").assertIsDisplayed()
         composeRule.onNodeWithTag("save_subscription").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitUntil(5_000) { subscriptionCount() == 1 }
         val subscriptionCount = database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM subscriptions").use { cursor ->
@@ -115,6 +120,7 @@ class CategoryFeatureE2ETest {
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_add").fetchSemanticsNodes().isNotEmpty() }
         val categoryId = runBlocking { database.categoryDao().findByName("開発")!!.id }
         composeRule.onNodeWithTag("category_edit_$categoryId").performClick()
+        composeRule.onAllNodesWithTag("bottom_navigation").assertCountEquals(0)
         composeRule.onNodeWithTag("category_editor_name").performTextReplacement("開発ツール")
         composeRule.onNodeWithTag("category_editor_color_#5C6BC0").performScrollTo().performClick()
         composeRule.onNodeWithTag("category_editor_save").performSemanticsAction(SemanticsActions.OnClick)
@@ -138,6 +144,62 @@ class CategoryFeatureE2ETest {
         assertCardCategoryColor("none")
     }
 
+    @Test
+    fun editOriginCanCreateCategoryAndReturnWithSelection() {
+        composeRule.onNodeWithTag("tab_list").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("list_fab").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("service_name").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("service_name").performTextInput("編集起点サービス")
+        composeRule.onNodeWithTag("amount").performTextInput("100")
+        composeRule.onNodeWithTag("category_name").performClick()
+        composeRule.onNodeWithTag("category_create_new").performClick()
+        composeRule.onAllNodesWithTag("bottom_navigation").assertCountEquals(0)
+        composeRule.onNodeWithTag("category_editor_name").performTextInput("編集起点カテゴリ")
+        composeRule.onNodeWithTag("category_editor_save").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("編集起点カテゴリ").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("編集起点カテゴリ").assertIsDisplayed()
+        composeRule.onNodeWithTag("save_subscription").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("編集起点サービス").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun editOriginCategoryCreationCancelPreservesForm() {
+        composeRule.onNodeWithTag("list_fab").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("service_name").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("service_name").performTextInput("キャンセル保持サービス")
+        composeRule.onNodeWithTag("amount").performTextInput("250")
+        composeRule.onNodeWithTag("category_name").performClick()
+        composeRule.onNodeWithTag("category_create_new").performClick()
+        composeRule.onNodeWithTag("category_editor_name").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("戻る").performClick()
+        composeRule.onNodeWithTag("service_name").assertTextContains("キャンセル保持サービス")
+        composeRule.onNodeWithTag("amount").assertTextContains("250")
+    }
+
+    @Test
+    fun presetManualCategoryChoiceSurvivesCategoryCreationRoundTrip() {
+        insertPreset(
+            serviceId = "roundtrip",
+            planId = "monthly",
+            serviceName = "プリセットサービス",
+            planName = "標準",
+            category = "動画配信",
+        )
+        composeRule.onNodeWithTag("list_fab").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("preset_search_button").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("preset_search_button").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("preset_card_roundtrip_monthly").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("preset_card_roundtrip_monthly").performClick()
+        composeRule.onNodeWithTag("category_name").performClick()
+        val aiCategoryId = runBlocking { database.categoryDao().findByName("AIアシスタント")!!.id }
+        composeRule.onNodeWithTag("category_option_$aiCategoryId").performClick()
+        composeRule.onNodeWithTag("category_name").performClick()
+        composeRule.onNodeWithTag("category_create_new").performClick()
+        composeRule.onNodeWithContentDescription("戻る").performClick()
+
+        composeRule.onNodeWithContentDescription("カテゴリ、AIアシスタント").assertIsDisplayed()
+    }
+
     private fun assertCardCategoryColor(expected: String) {
         val subscriptionId = database.openHelper.readableDatabase
             .query("SELECT id FROM subscriptions LIMIT 1")
@@ -152,4 +214,18 @@ class CategoryFeatureE2ETest {
     private fun subscriptionCount(): Int = database.openHelper.readableDatabase
         .query("SELECT COUNT(*) FROM subscriptions")
         .use { cursor -> check(cursor.moveToFirst()); cursor.getInt(0) }
+
+    private fun insertPreset(
+        serviceId: String,
+        planId: String,
+        serviceName: String,
+        planName: String,
+        category: String,
+    ) = runBlocking {
+        database.openHelper.writableDatabase.execSQL(
+            "INSERT INTO presets(service_id, plan_id, service_name, plan_name, category, monthly_price, annual_price, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            arrayOf<Any?>(serviceId, planId, serviceName, planName, category, 500, null, "JPY"),
+        )
+        database.invalidationTracker.refreshVersionsAsync()
+    }
 }

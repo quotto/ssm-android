@@ -139,7 +139,7 @@ class PresetSearchScreenTest {
         composeRule.onNodeWithTag("service_name").assertTextContains("StreamBox（Free）")
         composeRule.onNodeWithTag("amount").assertTextContains("0")
         composeRule.onNodeWithTag("cycle_monthly").assertIsSelected()
-        composeRule.onNodeWithTag("category_name").assertTextContains("動画")
+        composeRule.onNodeWithText("動画").assertDoesNotExist()
     }
 
     @Test

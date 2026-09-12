@@ -69,7 +69,6 @@ class ReleaseGateE2ETest {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         composeRule.onNodeWithTag("service_name").performTextInput("E2Eサービス")
         composeRule.onNodeWithTag("amount").performTextInput("120")
-        composeRule.onNodeWithTag("category_name").performTextInput("エンタメ")
         hideSoftwareKeyboard()
         composeRule.onNodeWithTag("save_subscription").performClick()
 
@@ -91,7 +90,7 @@ class ReleaseGateE2ETest {
         composeRule.onNodeWithText("E2Eサービス").performTouchInput { swipeRight() }
         composeRule.onNodeWithText("完全に削除され、復元できません。").assertIsDisplayed()
         composeRule.onNodeWithTag("delete_confirm").performClick()
-        composeRule.onNodeWithText("登録されたサブスクリプションはありません").assertIsDisplayed()
+        composeRule.onNodeWithText("サブスクリプションはありません").assertIsDisplayed()
 
         composeRule.onNodeWithTag("tab_summary").performClick()
         composeRule.onNodeWithContentDescription("月額合計、0円").assertIsDisplayed()

@@ -188,7 +188,9 @@ private object Destinations {
     const val SETTINGS = "settings"
     const val CATEGORY = "category"
     const val CATEGORY_NEW = "category/new"
+    const val CATEGORY_NEW_FROM_EDIT = "category/new/from-edit"
     const val CATEGORY_EDIT = "category/edit/{id}"
+    const val CREATED_CATEGORY_ID = "createdCategoryId"
 }
 
 data class PresetSelection(
@@ -207,7 +209,7 @@ fun SubscriptionManagerApp(
     saveSubscriptionWithCategory: suspend (Subscription, Category?) -> Result<Unit> = viewModel::saveWithCategory,
     saveExchangeRate: suspend (Long) -> Result<Unit> = viewModel::saveExchangeRate,
     deleteSubscription: suspend (Subscription) -> Result<Unit> = viewModel::delete,
-    saveCategory: suspend (Category) -> Result<Unit> = viewModel::saveCategory,
+    saveCategory: suspend (Category) -> Result<Category> = viewModel::saveCategory,
     deleteCategory: suspend (Category) -> Result<Unit> = viewModel::deleteCategory,
 ) {
     val navController = rememberNavController()
@@ -243,7 +245,6 @@ fun SubscriptionManagerApp(
     val current = currentBackStackEntry?.destination?.route
     val showBottomBar = current == Destinations.SUMMARY || current == Destinations.LIST ||
         current == Destinations.SETTINGS || current == Destinations.CATEGORY ||
-        current == Destinations.CATEGORY_NEW || current == Destinations.CATEGORY_EDIT ||
         current == Destinations.PRESET_SEARCH
     val tabs = listOf(
         Destinations.LIST to R.string.tab_list,
@@ -337,7 +338,10 @@ fun SubscriptionManagerApp(
                     onDeleteSuccess = { coroutineScope.launch { snackbarHostState.showSnackbar(deletedMessage) } },
                 )
             }
-            composable(Destinations.EDIT) {
+            composable(Destinations.EDIT) { entry ->
+                val createdCategoryId by entry.savedStateHandle
+                    .getStateFlow<String?>(Destinations.CREATED_CATEGORY_ID, null)
+                    .collectAsStateWithLifecycle()
                 EditScreen(
                     existing = null,
                     categories = state.categories,
@@ -352,6 +356,10 @@ fun SubscriptionManagerApp(
                     onPreset = { navController.navigate(Destinations.PRESET_SEARCH) },
                     onBack = { presetSelection = null; navController.popBackStack() },
                     onRetryCategories = viewModel::retryCategories,
+                    onCreateCategory = { navController.navigate(Destinations.CATEGORY_NEW_FROM_EDIT) },
+                    createdCategoryId = createdCategoryId,
+                    onCreatedCategoryConsumed = { entry.savedStateHandle.remove<String>(Destinations.CREATED_CATEGORY_ID) },
+                    onCategoryCreatedMessage = { coroutineScope.launch { snackbarHostState.showSnackbar(savedMessage) } },
                 )
             }
             composable(
@@ -359,6 +367,9 @@ fun SubscriptionManagerApp(
                 arguments = listOf(navArgument("id") { type = NavType.StringType }),
             ) { entry ->
                 val existing = state.subscriptions.firstOrNull { it.id == entry.arguments?.getString("id") }
+                val createdCategoryId by entry.savedStateHandle
+                    .getStateFlow<String?>(Destinations.CREATED_CATEGORY_ID, null)
+                    .collectAsStateWithLifecycle()
                 when {
                     !state.subscriptionsLoaded -> LoadingEditScreen(onBack = { navController.popBackStack() })
                     existing == null -> EditNotFoundScreen(onBack = { navController.popBackStack() })
@@ -376,6 +387,10 @@ fun SubscriptionManagerApp(
                         onPreset = { navController.navigate(Destinations.PRESET_SEARCH) },
                         onBack = { presetSelection = null; navController.popBackStack() },
                         onRetryCategories = viewModel::retryCategories,
+                        onCreateCategory = { navController.navigate(Destinations.CATEGORY_NEW_FROM_EDIT) },
+                        createdCategoryId = createdCategoryId,
+                        onCreatedCategoryConsumed = { entry.savedStateHandle.remove<String>(Destinations.CREATED_CATEGORY_ID) },
+                        onCategoryCreatedMessage = { coroutineScope.launch { snackbarHostState.showSnackbar(savedMessage) } },
                     )
                 }
             }
@@ -426,6 +441,29 @@ fun SubscriptionManagerApp(
                         onSave = saveCategory,
                         onSaved = { navigateToCategoryWithMessage(savedMessage) },
                         onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+            composable(Destinations.CATEGORY_NEW_FROM_EDIT) {
+                when {
+                    !state.categoriesLoaded -> CategoryEditorLoadingScreen(onBack = { navController.popBackStack() })
+                    state.categoryLoadError -> CategoryEditorLoadErrorScreen(
+                        onRetry = viewModel::retryCategories,
+                        onBack = { navController.popBackStack() },
+                    )
+                    else -> CategoryEditorScreen(
+                        existing = null,
+                        categories = state.categories,
+                        onSave = saveCategory,
+                        onSaved = {},
+                        onBack = { navController.popBackStack() },
+                        onSavedCategory = { category ->
+                            navController.previousBackStackEntry?.savedStateHandle?.set(
+                                Destinations.CREATED_CATEGORY_ID,
+                                category.id,
+                            )
+                            navController.popBackStack()
+                        },
                     )
                 }
             }
@@ -860,11 +898,11 @@ private fun ListScreen(
                 }
             } else if (state.subscriptions.isEmpty()) {
                 item {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.list_empty_unregistered), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("list_empty_unregistered"))
-                        Text(stringResource(R.string.empty_subscriptions))
-                        Text(stringResource(R.string.first_add_subscription))
-                    }
+                    Text(
+                        stringResource(R.string.empty_subscriptions),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                 }
             } else if (subscriptions.isEmpty()) {
                 item {
