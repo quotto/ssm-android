@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -38,7 +40,6 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
@@ -257,27 +258,23 @@ internal fun CategoryEditorScreen(
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(stringResource(R.string.category_name), color = MaterialTheme.colorScheme.primary)
+                FormLabel(stringResource(R.string.category_name))
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it; saveError = false; duplicateSaveError = false },
                     isError = errorText != null,
-                    supportingText = { errorText?.let { Text(it) } },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.background,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.background,
-                        disabledContainerColor = MaterialTheme.colorScheme.background,
-                        errorContainerColor = MaterialTheme.colorScheme.background,
-                    ),
+                    supportingText = errorText?.let { message -> { Text(message) } },
+                    colors = appOutlinedFieldColors(),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth().testTag("category_editor_name").semantics {
-                        this[UiDesignSemantics.ContainerColorRole] = "background"
+                        this[UiDesignSemantics.ContainerColorRole] = "surface"
                         contentDescription = "カテゴリ名"
                         errorText?.let { error(it); liveRegion = LiveRegionMode.Polite }
                     },
                 )
-                Text(stringResource(R.string.new_category_color), color = MaterialTheme.colorScheme.primary)
+                FormLabel(stringResource(R.string.new_category_color))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth().testTag("category_editor_color_palette"),
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -299,13 +296,14 @@ internal fun CategoryEditorScreen(
                                     .background(parseCategoryColor(option.hex) ?: Color.Transparent, MaterialTheme.shapes.small)
                                     .border(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small),
                                 contentAlignment = Alignment.Center,
-                            ) { if (selected) Text("✓", color = Color.Black) }
+                            ) { if (selected) Icon(Icons.Default.Check, contentDescription = null, tint = Color.Black) }
                         }
                     }
                 }
                 if (saveError) Text(stringResource(R.string.save_error), color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             Button(
+                shape = MaterialTheme.shapes.medium,
                 enabled = dirty && errorText == null && !saving,
                 onClick = {
                     saving = true

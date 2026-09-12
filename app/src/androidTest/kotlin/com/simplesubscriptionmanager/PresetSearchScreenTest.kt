@@ -182,7 +182,7 @@ class PresetSearchScreenTest {
         composeRule.onNodeWithContentDescription("戻る").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("サービス名").assertIsDisplayed()
-        composeRule.onNodeWithText("費用").assertIsDisplayed()
+        composeRule.onNodeWithText("課金額").assertIsDisplayed()
         composeRule.onNodeWithTag("cycle_monthly").assertIsSelected()
     }
 
@@ -239,11 +239,12 @@ class PresetSearchScreenTest {
     }
 
     @Test
-    fun `leaving the editor with bottom navigation discards an unapplied preset`() {
+    fun `leaving the editor with back discards an unapplied preset`() {
         insert("video", "free", "StreamBox", "Free", "動画", 0, null)
         openPresetSearch()
         composeRule.onNodeWithTag("preset_card_video_free").performClick()
         composeRule.onNodeWithTag("service_name").assertTextContains("StreamBox（Free）")
+        composeRule.onNodeWithContentDescription("戻る").performClick()
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.onNodeWithTag("settings_heading").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_list").performSemanticsAction(SemanticsActions.OnClick)

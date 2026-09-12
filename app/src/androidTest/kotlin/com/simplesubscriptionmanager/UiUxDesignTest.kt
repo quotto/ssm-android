@@ -290,19 +290,18 @@ class UiUxDesignTest {
     }
 
     @Test
-    fun editFormUsesExternalLabelsTogglesCurrencySuffixesAndFixedSaveAction() {
+    fun editFormUsesExternalLabelsCurrencyPrefixAndFixedSaveAction() {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         val maximumButtonBottomGapPx = 16 * composeRule.activity.resources.displayMetrics.density
         composeRule.onNodeWithText("サービス名").assertIsDisplayed()
         composeRule.onNodeWithText("通貨").assertIsDisplayed()
-        composeRule.onNodeWithText("支払周期").assertIsDisplayed()
-        composeRule.onNodeWithText("費用").assertIsDisplayed()
-        composeRule.onNodeWithText("カテゴリ名（任意）").assertIsDisplayed()
+        composeRule.onNodeWithText("請求サイクル").assertIsDisplayed()
+        composeRule.onNodeWithText("課金額").assertIsDisplayed()
+        composeRule.onNodeWithText("カテゴリ").assertIsDisplayed()
         composeRule.onNodeWithTag("currency_jpy").assertIsSelected()
         composeRule.onNodeWithTag("currency_usd").assertIsDisplayed()
         composeRule.onNodeWithTag("cycle_monthly").assertIsSelected()
         composeRule.onNodeWithText("￥").assertIsDisplayed()
-        composeRule.onNodeWithText("/月").assertIsDisplayed()
         composeRule.onNodeWithTag("save_subscription").assertIsDisplayed()
         composeRule.onAllNodesWithTag("tab_list").assertCountEquals(0)
         assertEquals("rounded", composeRule.onNodeWithTag("service_name").fetchSemanticsNode().config[UiDesignSemantics.Shape])
@@ -310,7 +309,7 @@ class UiUxDesignTest {
         assertEquals("surface", composeRule.onNodeWithTag("service_name").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
         assertEquals("surface", composeRule.onNodeWithTag("amount").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
         assertEquals("background", composeRule.onNodeWithTag("edit_top_bar").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
-        assertEquals("background", composeRule.onNodeWithTag("edit_save_footer").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
+        assertEquals("surface", composeRule.onNodeWithTag("edit_save_footer").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
         assertEquals("background", composeRule.onNodeWithTag("app_scaffold").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
         val footerBottom = composeRule.onNodeWithTag("edit_save_footer").fetchSemanticsNode().boundsInRoot.bottom
         val buttonBottom = composeRule.onNodeWithTag("save_subscription").fetchSemanticsNode().boundsInRoot.bottom
@@ -327,7 +326,7 @@ class UiUxDesignTest {
     }
 
     @Test
-    fun currentCurrencyAndCycleChoicesToggleImmediatelyWithAccessibleRectangles() {
+    fun currentCurrencyAndCycleChoicesToggleImmediatelyWithAccessibleRoundedSegments() {
         var minimumTouchTargetPx = 0f
         composeRule.activity.setContent {
             val density = LocalDensity.current
@@ -348,7 +347,7 @@ class UiUxDesignTest {
         val initialCurrency = composeRule.onNodeWithTag("currency_jpy")
         val currencySemantics = initialCurrency.fetchSemanticsNode()
         assertEquals(Role.RadioButton, currencySemantics.config[SemanticsProperties.Role])
-        assertEquals("rectangle", currencySemantics.config[UiDesignSemantics.Shape])
+        assertEquals("rounded", currencySemantics.config[UiDesignSemantics.Shape])
         assertTrue(initialCurrency.fetchSemanticsNode().boundsInRoot.height >= minimumTouchTargetPx)
         assertTrue(composeRule.onNodeWithTag("currency_usd").fetchSemanticsNode().boundsInRoot.height >= minimumTouchTargetPx)
         assertTrue(composeRule.onNodeWithTag("cycle_monthly").fetchSemanticsNode().boundsInRoot.height >= minimumTouchTargetPx)
@@ -375,10 +374,10 @@ class UiUxDesignTest {
     }
 
     @Test
-    fun listAndPresetSearchUseAppBackgroundAndListFabIsCircular() {
+    fun listAndPresetSearchShareSurfaceAndListFabIsCircular() {
         composeRule.onNodeWithTag("tab_list").performClick()
         val serviceSearch = composeRule.onNodeWithTag("search_service").fetchSemanticsNode().config
-        assertEquals("background", serviceSearch[UiDesignSemantics.ContainerColorRole])
+        assertEquals("surface", serviceSearch[UiDesignSemantics.ContainerColorRole])
         assertEquals("rounded", serviceSearch[UiDesignSemantics.Shape])
         assertEquals("background", composeRule.onNodeWithTag("list_top_bar").fetchSemanticsNode().config[UiDesignSemantics.ContainerColorRole])
         assertEquals("circle", composeRule.onNodeWithTag("list_fab").fetchSemanticsNode().config[UiDesignSemantics.Shape])
@@ -387,7 +386,7 @@ class UiUxDesignTest {
         composeRule.onNodeWithTag("summary_fab").performClick()
         composeRule.onNodeWithTag("preset_search_button").performClick()
         val presetSearch = composeRule.onNodeWithTag("preset_search_field").fetchSemanticsNode().config
-        assertEquals("background", presetSearch[UiDesignSemantics.ContainerColorRole])
+        assertEquals("surface", presetSearch[UiDesignSemantics.ContainerColorRole])
     }
 
     @Test

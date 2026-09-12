@@ -118,4 +118,13 @@
     <string name="edit_loading">登録内容を読み込んでいます</string>
     <string name="edit_not_found">対象の登録が見つかりません</string>
     <string name="preset_sync_error">プリセットの更新に失敗しました。保存済みデータを使用します。</string>
+    <string name="editor_add_title">サブスクを追加</string>
+    <string name="editor_service_hint">例: Netflix, Spotify...</string>
+    <string name="editor_cycle">請求サイクル</string>
+    <string name="editor_amount">課金額</string>
+    <string name="editor_category">カテゴリ</string>
+    <string name="editor_category_hint">カテゴリを選択・入力（任意）</string>
+    <string name="editor_category_select">カテゴリを選択</string>
+    <string name="editor_status_active">現在有効</string>
+    <string name="editor_status_inactive">現在無効</string>
 </resources>

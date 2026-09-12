@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -53,7 +54,7 @@ class CategoryManagementScreenTest {
         composeRule.onNodeWithTag("category_editor_save").assertIsNotEnabled()
         composeRule.onNodeWithTag("category_editor_name").performTextInput("追加")
         composeRule.onNodeWithTag("category_editor_save").assertIsEnabled()
-        composeRule.onNodeWithTag("category_editor_color_#FFA726").performClick()
+        composeRule.onNodeWithTag("category_editor_color_#FFA726").performScrollTo().performClick()
         composeRule.onNodeWithTag("category_editor_save").performClick()
         composeRule.waitForIdle()
 
@@ -62,7 +63,7 @@ class CategoryManagementScreenTest {
     }
 
     @Test
-    fun editorUsesAppBackgroundForInputAndDoesNotDisplayColorCodes() {
+    fun editorUsesSurfaceForInputAndDoesNotDisplayColorCodes() {
         composeRule.setContent {
             SubscriptionManagerTheme {
                 CategoryEditorScreen(null, categories, { Result.success(Unit) }, {}, {})
@@ -70,7 +71,7 @@ class CategoryManagementScreenTest {
         }
 
         composeRule.onNodeWithTag("category_editor_name").assert(
-            SemanticsMatcher.expectValue(UiDesignSemantics.ContainerColorRole, "background"),
+            SemanticsMatcher.expectValue(UiDesignSemantics.ContainerColorRole, "surface"),
         )
         composeRule.onNodeWithText("ブルー").assertDoesNotExist()
         composeRule.onNodeWithText("#42A5F5").assertDoesNotExist()

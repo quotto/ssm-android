@@ -1,12 +1,15 @@
 package com.simplesubscriptionmanager
 
 import android.content.Context
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -81,9 +84,11 @@ class CategoryFeatureE2ETest {
 
         composeRule.onNodeWithTag("category_add").performClick()
         composeRule.onNodeWithTag("category_editor_name").performTextInput("開発")
-        composeRule.onNodeWithTag("category_editor_color_#FFA726").performClick()
+        composeRule.onNodeWithTag("category_editor_color_#FFA726").performScrollTo().performClick()
+        composeRule.onNodeWithTag("category_editor_color_#FFA726").assertIsSelected()
         composeRule.onNodeWithTag("category_editor_save").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitUntil(5_000) { runBlocking { database.categoryDao().findByName("開発") != null } }
+        assertEquals("#FFA726", runBlocking { database.categoryDao().findByName("開発")!!.color })
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_add").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("開発").assertIsDisplayed()
 
@@ -95,7 +100,8 @@ class CategoryFeatureE2ETest {
         composeRule.onNodeWithTag("amount").performTextInput("1200")
         composeRule.onNodeWithTag("category_name").performTextInput("開")
         val assignedCategoryId = runBlocking { database.categoryDao().findByName("開発")!!.id }
-        composeRule.onNodeWithTag("category_candidate_$assignedCategoryId").performClick()
+        composeRule.onNodeWithTag("category_candidate_$assignedCategoryId").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("category_name").assertTextContains("開発")
         composeRule.onNodeWithTag("save_subscription").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitUntil(5_000) { subscriptionCount() == 1 }
         val subscriptionCount = database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM subscriptions").use { cursor ->
@@ -110,7 +116,7 @@ class CategoryFeatureE2ETest {
         val categoryId = runBlocking { database.categoryDao().findByName("開発")!!.id }
         composeRule.onNodeWithTag("category_edit_$categoryId").performClick()
         composeRule.onNodeWithTag("category_editor_name").performTextReplacement("開発ツール")
-        composeRule.onNodeWithTag("category_editor_color_#5C6BC0").performClick()
+        composeRule.onNodeWithTag("category_editor_color_#5C6BC0").performScrollTo().performClick()
         composeRule.onNodeWithTag("category_editor_save").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitUntil(5_000) { runBlocking { database.categoryDao().findByName("開発ツール") != null } }
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("開発ツール").fetchSemanticsNodes().isNotEmpty() }

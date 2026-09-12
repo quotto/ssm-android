@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -409,11 +410,12 @@ class MainActivityTest {
     }
 
     @Test
-    fun `preset operation is positioned to the right of the service name field`() {
+    fun `preset operation is inside the trailing edge of the service name field`() {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         val presetBounds = composeRule.onNodeWithTag("preset_search_button").fetchSemanticsNode().boundsInRoot
         val serviceBounds = composeRule.onNodeWithTag("service_name").fetchSemanticsNode().boundsInRoot
-        assertTrue(presetBounds.left >= serviceBounds.right)
+        assertTrue(presetBounds.left >= serviceBounds.center.x)
+        assertTrue(presetBounds.right <= serviceBounds.right)
         composeRule.onNodeWithTag("currency_usd").performClick()
         composeRule.onNodeWithTag("currency_usd").assertIsSelected()
         composeRule.onNodeWithContentDescription("戻る").performClick()
@@ -564,7 +566,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun `editing starts with saved values and status controls only appear for editing`() {
+    fun `editing starts with saved values and saved status`() {
         val id = "550e8400-e29b-41d4-a716-446655440097"
         insert(Subscription("編集対象", BillingCycle.MONTHLY, 200, Currency.JPY, status = Status.INACTIVE, id = id))
         composeRule.onNodeWithTag("tab_list").performClick()
@@ -573,7 +575,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("edit_heading").assertIsDisplayed()
         composeRule.onNodeWithTag("service_name").assertTextContains("編集対象")
         composeRule.onNodeWithTag("amount").assertTextContains("200")
-        composeRule.onNodeWithTag("status_inactive").assertIsSelected()
+        composeRule.onNodeWithTag("status_toggle").assertIsOff()
         composeRule.onNodeWithTag("service_name").performTextInput("変更")
         composeRule.onNodeWithContentDescription("戻る").performClick()
         composeRule.onNodeWithText("編集対象").assertIsDisplayed()
@@ -586,8 +588,8 @@ class MainActivityTest {
         insert(Subscription("状態変更対象", BillingCycle.MONTHLY, 200, Currency.JPY, id = id))
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithTag("subscription_card_$id").performClick()
-        composeRule.onNodeWithTag("status_inactive").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.onNodeWithTag("status_inactive").assertIsSelected()
+        composeRule.onNodeWithTag("status_toggle").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("status_toggle").assertIsOff()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("save_subscription").performClick()
         composeRule.waitUntil(15_000) {
@@ -640,7 +642,10 @@ class MainActivityTest {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         composeRule.onNodeWithTag("edit_heading").assertIsDisplayed()
         composeRule.onNodeWithTag("service_name").assertIsDisplayed()
-        composeRule.onNodeWithTag("amount").assertIsDisplayed()
+        val currency = composeRule.onNodeWithTag("currency_jpy").fetchSemanticsNode().boundsInRoot
+        val cycle = composeRule.onNodeWithTag("cycle_monthly").fetchSemanticsNode().boundsInRoot
+        assertTrue("200%文字サイズでは支払周期を通貨の下へ配置", cycle.top >= currency.bottom)
+        composeRule.onNodeWithTag("amount").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("save_subscription").assertIsDisplayed()
         composeRule.onNodeWithText("保存").assertIsDisplayed()
         composeRule.onAllNodesWithContentDescription("保存").assertCountEquals(0)
@@ -650,9 +655,9 @@ class MainActivityTest {
     fun `edit fields expose one external label with editable semantics and save is at least 48dp`() {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         composeRule.onAllNodesWithText("サービス名").assertCountEquals(1)
-        composeRule.onAllNodesWithText("費用").assertCountEquals(1)
-        composeRule.onAllNodesWithText("カテゴリ名（任意）").assertCountEquals(1)
-        listOf("service_name" to "サービス名", "amount" to "費用", "category_name" to "カテゴリ名（任意）").forEach { (tag, label) ->
+        composeRule.onAllNodesWithText("課金額").assertCountEquals(1)
+        composeRule.onAllNodesWithText("カテゴリ").assertCountEquals(1)
+        listOf("service_name" to "サービス名", "amount" to "課金額", "category_name" to "カテゴリ").forEach { (tag, label) ->
             val config = composeRule.onNodeWithTag(tag).fetchSemanticsNode().config
             assertEquals(label, config[SemanticsProperties.ContentDescription].joinToString())
             assertTrue(config.contains(SemanticsProperties.EditableText))
