@@ -2,7 +2,6 @@ package com.simplesubscriptionmanager
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,7 +16,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,7 +40,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import com.simplesubscriptionmanager.domain.validateExchangeRate
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -150,50 +147,34 @@ internal fun SettingsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-            Text(
-                stringResource(R.string.exchange_rate),
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.testTag("exchange_rate_label"),
-            )
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it; rateError = validateExchangeRate(it).exceptionOrNull()?.message; saveError = false },
-                label = null,
-                trailingIcon = { Text(stringResource(R.string.yen_suffix), color = MaterialTheme.colorScheme.onSurface) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.background,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.background,
-                    disabledContainerColor = MaterialTheme.colorScheme.background,
-                    errorContainerColor = MaterialTheme.colorScheme.background,
-                ),
-                isError = rateError != null,
-                supportingText = {
-                    rateError?.let { message ->
-                        Text(
-                            message,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.semantics {
-                                error(message)
-                                liveRegion = LiveRegionMode.Polite
+                    FormLabel(
+                        stringResource(R.string.exchange_rate),
+                        modifier = Modifier.testTag("exchange_rate_label"),
+                    )
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { value = it; rateError = validateExchangeRate(it).exceptionOrNull()?.message; saveError = false },
+                        label = null,
+                        trailingIcon = { Text(stringResource(R.string.yen_suffix), color = MaterialTheme.colorScheme.onSurface) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = appOutlinedFieldColors(),
+                        isError = rateError != null,
+                        supportingText = rateError?.let { message ->
+                            { FieldSupportingText(message, "exchange_rate_error_supporting") }
+                        },
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .focusRequester(rateFocusRequester)
+                            .testTag("exchange_rate_input")
+                            .semantics {
+                                contentDescription = exchangeRateAccessibilityDescription
+                                this[UiDesignSemantics.Shape] = "rounded"
+                                rateError?.let { message ->
+                                    error(message)
+                                    liveRegion = LiveRegionMode.Polite
+                                }
                             },
-                        )
-                    }
-                },
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .focusRequester(rateFocusRequester)
-                    .testTag("exchange_rate_input")
-                    .semantics {
-                        contentDescription = exchangeRateAccessibilityDescription
-                        this[UiDesignSemantics.Shape] = "rounded"
-                        rateError?.let { message ->
-                            error(message)
-                            liveRegion = LiveRegionMode.Polite
-                        }
-                    },
-            )
+                    )
                 }
             }
         }
