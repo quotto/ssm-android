@@ -56,7 +56,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 
 class MainActivityTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val presetSyncIsolation = PresetSyncIsolationRule()
+
+    @get:Rule(order = 1)
     val composeRule = createAndroidComposeRule<MainActivity>()
     private val database = AppDatabase.getInstance(ApplicationProvider.getApplicationContext<Context>())
 

@@ -1,5 +1,12 @@
 package com.simplesubscriptionmanager.ui
 
+import com.simplesubscriptionmanager.data.PresetSyncStateStore
+import com.simplesubscriptionmanager.data.PresetSnapshotStore
+import com.simplesubscriptionmanager.data.PresetEntity
+import com.simplesubscriptionmanager.network.PresetApi
+import com.simplesubscriptionmanager.network.PresetVersionResponse
+import com.simplesubscriptionmanager.network.PresetsResponse
+import com.simplesubscriptionmanager.sync.PresetSynchronizer
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.simplesubscriptionmanager.data.PreferencesRepository
 import com.simplesubscriptionmanager.data.SubscriptionDao
@@ -25,6 +32,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.io.IOException
+import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import com.simplesubscriptionmanager.domain.BillingCycle
@@ -65,6 +74,37 @@ class MainViewModelSyncTest {
         assertTrue(viewModel.uiState.value.presetSyncError)
         viewModel.consumePresetSyncError()
         advanceUntilIdle()
+        assertEquals(false, viewModel.uiState.value.presetSyncError)
+        collection.cancel()
+        file.delete()
+    }
+
+    @Test
+    fun `date persistence failure does not expose sync error to user`() = runTest(dispatcher) {
+        val file = File.createTempFile("main-view-model-date", ".preferences_pb")
+        val store = PreferenceDataStoreFactory.create(scope = backgroundScope, produceFile = { file })
+        val preferences = PreferencesRepository(store)
+        val state = object : PresetSyncStateStore {
+            override suspend fun lastVersionCheckLocalDate(): String? = null
+            override suspend fun markVersionCheckDate(date: LocalDate) {
+                throw IOException("datastore")
+            }
+        }
+        val snapshots = object : PresetSnapshotStore {
+            override suspend fun currentVersion(): Long = 3
+            override suspend fun replaceSnapshot(version: Long, presets: List<PresetEntity>): Result<Unit> = error("unexpected download")
+        }
+        val api = object : PresetApi {
+            override suspend fun getPresetVersion() = PresetVersionResponse(3)
+            override suspend fun getPresets(): PresetsResponse = error("unexpected download")
+        }
+        var logCount = 0
+        val runner = PresetSynchronizer(api, snapshots, state, onDateSaveFailure = { logCount++ })
+        val viewModel = MainViewModel(SubscriptionRepository(EmptySubscriptionDao()), preferences, runner)
+        val collection = backgroundScope.launch { viewModel.uiState.collect() }
+        advanceUntilIdle()
+
+        assertEquals(1, logCount)
         assertEquals(false, viewModel.uiState.value.presetSyncError)
         collection.cancel()
         file.delete()

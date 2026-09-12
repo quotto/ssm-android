@@ -28,26 +28,16 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) : Pre
         dataStore.edit { it[exchangeRateKey] = rate }
     }
 
-    suspend fun markVersionCheckDate(date: LocalDate) {
+    override suspend fun markVersionCheckDate(date: LocalDate) {
         dataStore.edit { it[lastVersionCheckLocalDateKey] = date.toString() }
     }
 
-    override suspend fun claimVersionCheckDate(date: LocalDate): Boolean {
-        var claimed = false
-        dataStore.edit { preferences ->
-            if (preferences[lastVersionCheckLocalDateKey] != date.toString()) {
-                preferences[lastVersionCheckLocalDateKey] = date.toString()
-                claimed = true
-            }
-        }
-        return claimed
-    }
-
-    suspend fun lastVersionCheckLocalDate(): String? = lastVersionCheckLocalDate.first()
+    override suspend fun lastVersionCheckLocalDate(): String? = lastVersionCheckLocalDate.first()
 
     companion object { const val DEFAULT_EXCHANGE_RATE = 160L }
 }
 
 interface PresetSyncStateStore {
-    suspend fun claimVersionCheckDate(date: LocalDate): Boolean
+    suspend fun lastVersionCheckLocalDate(): String?
+    suspend fun markVersionCheckDate(date: LocalDate)
 }

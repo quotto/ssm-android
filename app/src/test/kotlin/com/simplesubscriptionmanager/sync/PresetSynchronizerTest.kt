@@ -15,7 +15,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class PresetSynchronizerTest {
@@ -37,7 +42,7 @@ class PresetSynchronizerTest {
         val repository = FakeSnapshotStore()
         val preferences = FakeSyncStateStore()
 
-        val result = synchronizer(api, repository, preferences).synchronize(today)
+        val result = synchronizer(api, repository, preferences).synchronize()
 
         assertEquals(PresetSyncOutcome.UPDATED, result.getOrThrow())
         assertEquals(listOf("version", "master"), api.calls)
@@ -52,7 +57,7 @@ class PresetSynchronizerTest {
         val repository = FakeSnapshotStore(version = 9)
         val preferences = FakeSyncStateStore(today.toString())
 
-        val result = synchronizer(api, repository, preferences).synchronize(today)
+        val result = synchronizer(api, repository, preferences).synchronize()
 
         assertEquals(PresetSyncOutcome.SKIPPED_ALREADY_CHECKED, result.getOrThrow())
         assertTrue(api.calls.isEmpty())
@@ -65,7 +70,7 @@ class PresetSynchronizerTest {
         val repository = FakeSnapshotStore(version = 10)
         val preferences = FakeSyncStateStore(today.minusDays(1).toString())
 
-        assertEquals(PresetSyncOutcome.UP_TO_DATE, synchronizer(api, repository, preferences).synchronize(today).getOrThrow())
+        assertEquals(PresetSyncOutcome.UP_TO_DATE, synchronizer(api, repository, preferences).synchronize().getOrThrow())
         assertEquals(listOf("version"), api.calls)
         assertEquals(today.toString(), preferences.date)
     }
@@ -76,7 +81,7 @@ class PresetSynchronizerTest {
         val repository = FakeSnapshotStore(version = 10)
         val preferences = FakeSyncStateStore()
 
-        assertEquals(PresetSyncOutcome.UP_TO_DATE, synchronizer(api, repository, preferences).synchronize(today).getOrThrow())
+        assertEquals(PresetSyncOutcome.UP_TO_DATE, synchronizer(api, repository, preferences).synchronize().getOrThrow())
         assertEquals(listOf("version"), api.calls)
     }
 
@@ -86,19 +91,20 @@ class PresetSynchronizerTest {
         val repository = FakeSnapshotStore(version = 10)
         val preferences = FakeSyncStateStore()
 
-        assertEquals(PresetSyncOutcome.UPDATED, synchronizer(api, repository, preferences).synchronize(today).getOrThrow())
+        assertEquals(PresetSyncOutcome.UPDATED, synchronizer(api, repository, preferences).synchronize().getOrThrow())
         assertEquals(listOf("version", "master"), api.calls)
         assertEquals(12L, repository.version)
     }
 
     @Test
-    fun `version endpoint and master version may differ`() = runTest {
+    fun `master older than advertised version is rejected`() = runTest {
         val api = FakeApi(version = 11, master = PresetsResponse(10, listOf(payload)))
         val repository = FakeSnapshotStore(version = 9)
         val preferences = FakeSyncStateStore()
 
-        assertEquals(PresetSyncOutcome.UPDATED, synchronizer(api, repository, preferences).synchronize(today).getOrThrow())
-        assertEquals(10L, repository.version)
+        assertTrue(synchronizer(api, repository, preferences).synchronize().isFailure)
+        assertEquals(null, preferences.date)
+        assertEquals(9L, repository.version)
     }
 
     @Test
@@ -107,7 +113,8 @@ class PresetSynchronizerTest {
         val repository = FakeSnapshotStore(version = 9, presets = listOf(existingPreset()))
         val preferences = FakeSyncStateStore()
 
-        assertTrue(synchronizer(api, repository, preferences).synchronize(today).isFailure)
+        assertTrue(synchronizer(api, repository, preferences).synchronize().isFailure)
+        assertEquals(null, preferences.date)
         assertEquals(9L, repository.version)
         assertEquals(1, repository.presets.size)
         assertEquals(listOf("version"), api.calls)
@@ -119,7 +126,8 @@ class PresetSynchronizerTest {
         val repository = FakeSnapshotStore(version = 9, presets = listOf(existingPreset()))
         val preferences = FakeSyncStateStore()
 
-        assertTrue(synchronizer(api, repository, preferences).synchronize(today).isFailure)
+        assertTrue(synchronizer(api, repository, preferences).synchronize().isFailure)
+        assertEquals(null, preferences.date)
         assertEquals(9L, repository.version)
         assertEquals("old", repository.presets.single().service_name)
     }
@@ -130,7 +138,8 @@ class PresetSynchronizerTest {
         val repository = FakeSnapshotStore(version = 9, presets = listOf(existingPreset()), replaceFailure = IOException("database"))
         val preferences = FakeSyncStateStore()
 
-        assertTrue(synchronizer(api, repository, preferences).synchronize(today).isFailure)
+        assertTrue(synchronizer(api, repository, preferences).synchronize().isFailure)
+        assertEquals(null, preferences.date)
         assertEquals(9L, repository.version)
         assertEquals("old", repository.presets.single().service_name)
     }
@@ -142,42 +151,151 @@ class PresetSynchronizerTest {
         val repository = FakeSnapshotStore(version = 9, presets = listOf(existingPreset()))
         val preferences = FakeSyncStateStore()
 
-        assertTrue(synchronizer(api, repository, preferences).synchronize(today).isFailure)
+        assertTrue(synchronizer(api, repository, preferences).synchronize().isFailure)
+        assertEquals(null, preferences.date)
         assertEquals(9L, repository.version)
         assertEquals("old", repository.presets.single().service_name)
     }
 
     @Test
-    fun `date marker failure makes no api request`() = runTest {
+    fun `date read failure makes no api request`() = runTest {
         val api = FakeApi(version = 11)
         val repository = FakeSnapshotStore(version = 9)
-        val preferences = FakeSyncStateStore(markFailure = IOException("datastore"))
+        val preferences = FakeSyncStateStore(readFailure = IOException("datastore"))
 
-        assertTrue(synchronizer(api, repository, preferences).synchronize(today).isFailure)
+        assertTrue(synchronizer(api, repository, preferences).synchronize().isFailure)
         assertTrue(api.calls.isEmpty())
     }
 
     @Test
-    fun `concurrent synchronize calls claim the local date only once`() = runTest {
+    fun `concurrent synchronize calls do not duplicate requests`() = runTest {
         val api = FakeApi(version = 11, master = PresetsResponse(11, listOf(payload)), delayMillis = 100)
         val repository = FakeSnapshotStore(version = 10)
         val preferences = FakeSyncStateStore()
         val synchronizer = synchronizer(api, repository, preferences)
 
-        val first = async { synchronizer.synchronize(today).getOrThrow() }
-        val second = async { synchronizer.synchronize(today).getOrThrow() }
+        val first = async { synchronizer.synchronize().getOrThrow() }
+        val second = async { synchronizer.synchronize().getOrThrow() }
         advanceUntilIdle()
 
-        assertEquals(setOf(PresetSyncOutcome.UPDATED, PresetSyncOutcome.SKIPPED_ALREADY_CHECKED), setOf(first.await(), second.await()))
+        assertEquals(setOf(PresetSyncOutcome.UPDATED, PresetSyncOutcome.SKIPPED_IN_PROGRESS), setOf(first.await(), second.await()))
         assertEquals(1, api.calls.count { it == "version" })
         assertEquals(1, api.calls.count { it == "master" })
+    }
+
+    @Test
+    fun `failed launch can retry on same day and success then skips`() = runTest {
+        val preferences = FakeSyncStateStore(today.minusDays(1).toString())
+        val repository = FakeSnapshotStore(version = 9)
+        val failingApi = FakeApi(version = 11, masterFailure = IOException("network"))
+        assertTrue(synchronizer(failingApi, repository, preferences).synchronize().isFailure)
+        assertEquals(today.minusDays(1).toString(), preferences.date)
+
+        val recoveredApi = FakeApi(version = 11, master = PresetsResponse(11, listOf(payload)))
+        val retry = synchronizer(recoveredApi, repository, preferences)
+        assertEquals(PresetSyncOutcome.UPDATED, retry.synchronize().getOrThrow())
+        assertEquals(PresetSyncOutcome.SKIPPED_ALREADY_CHECKED, retry.synchronize().getOrThrow())
+        assertEquals(listOf("version", "master"), recoveredApi.calls)
+    }
+
+    @Test
+    fun `older server version marks success without downloading`() = runTest {
+        val preferences = FakeSyncStateStore()
+        val api = FakeApi(version = 8)
+        assertEquals(PresetSyncOutcome.UP_TO_DATE, synchronizer(api, FakeSnapshotStore(version = 9), preferences).synchronize().getOrThrow())
+        assertEquals(today.toString(), preferences.date)
+        assertEquals(listOf("version"), api.calls)
+    }
+
+    @Test
+    fun `date save failure keeps updated snapshot and only reports to debug logger`() = runTest {
+        val error = IOException("datastore")
+        val preferences = FakeSyncStateStore(markFailure = error)
+        val repository = FakeSnapshotStore(version = 9)
+        val api = FakeApi(version = 11, master = PresetsResponse(11, listOf(payload)))
+        val logged = mutableListOf<Exception>()
+        val sync = PresetSynchronizer(api, repository, preferences, fixedClock(), onDateSaveFailure = { logged += it })
+
+        assertEquals(PresetSyncOutcome.UPDATED, sync.synchronize().getOrThrow())
+        assertEquals(11L, repository.version)
+        assertEquals(1, repository.presets.size)
+        assertEquals(null, preferences.date)
+        assertEquals(listOf(error), logged)
+        assertEquals(PresetSyncOutcome.UP_TO_DATE, sync.synchronize().getOrThrow())
+        assertEquals(listOf("version", "master", "version"), api.calls)
+        assertEquals(listOf(error, error), logged)
+    }
+
+    @Test
+    fun `completion date is used for both update and up to date check across midnight`() = runTest {
+        for (storedVersion in listOf(9L, 11L)) {
+            var now = Instant.parse("2026-08-29T14:59:00Z")
+            val clock = object : Clock() {
+                override fun instant() = now
+                override fun getZone(): ZoneId = ZoneId.of("Asia/Tokyo")
+                override fun withZone(zone: ZoneId): Clock = Clock.fixed(now, zone)
+            }
+            val preferences = FakeSyncStateStore()
+            val repository = FakeSnapshotStore(version = storedVersion)
+            val api = object : PresetApi {
+                override suspend fun getPresetVersion(): PresetVersionResponse {
+                    assertEquals(null, preferences.date)
+                    now = Instant.parse("2026-08-29T15:01:00Z")
+                    return PresetVersionResponse(11)
+                }
+                override suspend fun getPresets(): PresetsResponse {
+                    assertEquals(null, preferences.date)
+                    return PresetsResponse(11, listOf(payload))
+                }
+            }
+            val sync = PresetSynchronizer(api, repository, preferences, clock)
+            assertTrue(sync.synchronize().isSuccess)
+            assertEquals("2026-08-30", preferences.date)
+            assertEquals(PresetSyncOutcome.SKIPPED_ALREADY_CHECKED, sync.synchronize().getOrThrow())
+        }
+    }
+
+    @Test
+    fun `concurrent call does not retry failed in flight sync but later launch can`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val preferences = FakeSyncStateStore()
+        val repository = FakeSnapshotStore(version = 9)
+        val api = object : PresetApi {
+            override suspend fun getPresetVersion(): PresetVersionResponse {
+                started.complete(Unit)
+                release.await()
+                throw IOException("network")
+            }
+            override suspend fun getPresets(): PresetsResponse = error("unexpected master")
+        }
+        val first = async { PresetSynchronizer(api, repository, preferences, fixedClock()).synchronize() }
+        started.await()
+        assertEquals(PresetSyncOutcome.SKIPPED_IN_PROGRESS, PresetSynchronizer(api, repository, preferences, fixedClock()).synchronize().getOrThrow())
+        release.complete(Unit)
+        assertTrue(first.await().isFailure)
+        assertEquals(null, preferences.date)
+        assertEquals(PresetSyncOutcome.UP_TO_DATE, synchronizer(FakeApi(version = 9), repository, preferences).synchronize().getOrThrow())
+    }
+
+    @Test
+    fun `cancellation keeps date unchanged and releases synchronization lock`() = runTest {
+        val preferences = FakeSyncStateStore()
+        val repository = FakeSnapshotStore(version = 9)
+        try {
+            synchronizer(FakeApi(versionFailure = CancellationException("cancelled")), repository, preferences).synchronize()
+            org.junit.Assert.fail("Cancellation must propagate")
+        } catch (_: CancellationException) {
+            assertEquals(null, preferences.date)
+        }
+        assertEquals(PresetSyncOutcome.UP_TO_DATE, synchronizer(FakeApi(version = 9), repository, preferences).synchronize().getOrThrow())
     }
 
     private fun synchronizer(
         api: FakeApi,
         repository: FakeSnapshotStore,
         preferences: FakeSyncStateStore,
-    ) = PresetSynchronizer(api, repository, preferences)
+    ) = PresetSynchronizer(api, repository, preferences, fixedClock(), onDateSaveFailure = {})
 
     private fun existingPreset() = PresetEntity("old-service", "old-plan", "old", "", "other", 100, null, "JPY")
 
@@ -218,17 +336,21 @@ class PresetSynchronizerTest {
         }
     }
 
+    private fun fixedClock(): Clock = Clock.fixed(Instant.parse("2026-08-29T03:00:00Z"), ZoneId.of("Asia/Tokyo"))
+
     private class FakeSyncStateStore(
         var date: String? = null,
         private val markFailure: Exception? = null,
+        private val readFailure: Exception? = null,
     ) : PresetSyncStateStore {
-        override suspend fun claimVersionCheckDate(date: LocalDate): Boolean {
-            return synchronized(this) {
-                markFailure?.let { throw it }
-                if (this.date == date.toString()) return@synchronized false
-                this.date = date.toString()
-                true
-            }
+        override suspend fun lastVersionCheckLocalDate(): String? {
+            readFailure?.let { throw it }
+            return date
+        }
+
+        override suspend fun markVersionCheckDate(date: LocalDate) {
+            markFailure?.let { throw it }
+            this.date = date.toString()
         }
     }
 }

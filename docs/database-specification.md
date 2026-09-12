@@ -82,7 +82,7 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 | キー | 型 | 初期値 | 説明 |
 | --- | --- | --- | --- |
 | `exchange_rate_jpy_per_usd` | Long | `160` | 1 USDを何JPYとして扱うか。`Long`の範囲内の1以上の整数。追加の業務上限は設けない。 |
-| `last_preset_version_check_local_date` | String | 未設定 | バージョンAPI要求を開始した端末現地日付。`yyyy-MM-dd`。 |
+| `last_preset_version_check_local_date` | String | 未設定 | プリセット更新または更新不要の確認に成功した時点の端末現地日付。`yyyy-MM-dd`。 |
 
 プリセット版はDataStoreには保存しない。`presets`と`preset_sync_state`を同一Roomトランザクションで更新するため、永続化途中の不整合を生じさせない。
 
@@ -96,12 +96,15 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 
 ### 5.2 プリセット同期
 
-1. 起動時、`last_preset_version_check_local_date` が当日の端末現地日付と異なる場合だけ、当日値を保存してバージョンAPIを要求する。
-2. バージョンAPI失敗時は、`presets` と `preset_sync_state` を変更しない。
-3. 取得版が `preset_sync_state.preset_version` より新しい場合だけ、マスターAPIを要求する。保存済み版がない場合は取得版を新しいものとして扱う。
-4. マスターAPIの`version`と各プリセットを検証する。バージョンAPIの値との差異は許容し、マスターAPIの`version`を保存対象とする。
-5. 検証成功後、Roomトランザクションで既存の`presets`と`preset_sync_state`を削除し、受信全件とマスターAPIの`version`を追加する。
-6. ネットワーク、認証、JSON検証、DB書込みのいずれかが失敗した場合、旧`presets`と旧`preset_sync_state`を保持する。
+1. プロセス内の共有Mutexで同期の重複を抑止する。`last_preset_version_check_local_date` が当日と同じ場合だけ確認を省略する。日付の先行保存は行わない。
+2. バージョンAPI失敗時は、`presets`、`preset_sync_state`、最終確認日を変更しない。
+3. 取得版が端末版以下なら更新不要の確認成功とする。新しい場合または保存済み版がない場合はマスターAPIを要求する。
+4. マスターAPIの本体版がバージョンAPIの確認版以上であり、各プリセットが妥当であることを検証する。古い本体版は保存しない。
+5. Roomトランザクションで`presets`と`preset_sync_state`を洗い替え保存する。保存完了を更新成功とする。
+6. 更新成功または更新不要の確認成功時点の端末現地日付をDataStoreへ保存する。ネットワーク、認証、JSON検証、プリセットDB書込みが失敗した場合、旧プリセット・版・確認日を保持する。
+7. RoomとDataStoreは別トランザクションである。確認日保存だけの失敗時は、Roomの保存結果を巻き戻さず、旧確認日を維持し、次回起動で再確認する。ユーザー通知はせずデバッグログのみ記録する。
+
+対応要件: AR-SYNC-002、005、006、010、011。配信前のため旧確認日の移行は行わない。
 
 API要求はHTTPSのGETだけを用い、`Authorization: Bearer <Firebase ID token>` と必要時の `Accept: application/json` だけを送る。登録データ、設定値、検索条件および端末識別情報をリクエスト本文・クエリ・独自ヘッダーへ含めない。
 

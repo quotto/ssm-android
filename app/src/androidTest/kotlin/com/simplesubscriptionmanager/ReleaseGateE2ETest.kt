@@ -32,7 +32,10 @@ import org.junit.Test
  * 初期リリースの主要操作を、ユーザー操作に近い順序で確認するリリースゲート。
  */
 class ReleaseGateE2ETest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val presetSyncIsolation = PresetSyncIsolationRule()
+
+    @get:Rule(order = 1)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     private val context = ApplicationProvider.getApplicationContext<Context>()

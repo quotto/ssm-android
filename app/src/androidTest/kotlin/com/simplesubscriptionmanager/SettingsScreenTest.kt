@@ -45,7 +45,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class SettingsScreenTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val presetSyncIsolation = PresetSyncIsolationRule()
+
+    @get:Rule(order = 1)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
