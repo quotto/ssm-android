@@ -40,6 +40,16 @@
     <string name="capped_amount">%1$s+</string>
     <string name="search_service">サービス名を検索</string>
     <string name="show_inactive">無効も表示</string>
+    <string name="category_filter">カテゴリ</string>
+    <string name="category_filter_count">カテゴリ（%1$d）</string>
+    <string name="category_all">すべて</string>
+    <string name="category_filter_selected">カテゴリ選択中 %1$d件: %2$s</string>
+    <string name="category_filter_expanded">展開中</string>
+    <string name="category_filter_collapsed">折りたたみ中</string>
+    <string name="category_filter_name_unavailable">カテゴリ名を取得できません（読込失敗）</string>
+    <string name="category_filter_name_unresolved">カテゴリ名を取得できません</string>
+    <string name="category_filter_name_loading">カテゴリ名を取得中（読込中）</string>
+    <string name="category_filter_load_failed">カテゴリの読込失敗</string>
     <string name="category_none">カテゴリなし</string>
     <string name="inactive">無効</string>
     <string name="monthly_price">%1$s円/月</string>
