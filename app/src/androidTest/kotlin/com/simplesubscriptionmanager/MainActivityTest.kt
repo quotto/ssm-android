@@ -191,6 +191,48 @@ class MainActivityTest {
     }
 
     @Test
+    fun `list category filter supports multiple categories uncategorized and all reset`() {
+        insert(Subscription("動画対象", BillingCycle.MONTHLY, 100, Currency.JPY, categoryName = "動画", id = "550e8400-e29b-41d4-a716-446655440010"))
+        insert(Subscription("音楽対象", BillingCycle.MONTHLY, 100, Currency.JPY, categoryName = "音楽", id = "550e8400-e29b-41d4-a716-446655440011"))
+        insert(Subscription("未分類対象", BillingCycle.MONTHLY, 100, Currency.JPY, id = "550e8400-e29b-41d4-a716-446655440012"))
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("category_filter_toggle").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("category_filter_toggle").performClick()
+        val videoId = runBlocking { database.categoryDao().findByName("動画")!!.id }
+        val musicId = runBlocking { database.categoryDao().findByName("音楽")!!.id }
+        composeRule.onNodeWithTag("category_filter_option_$videoId").performScrollTo().performClick()
+        composeRule.onNodeWithTag("category_filter_option_$musicId").performScrollTo().performClick()
+        composeRule.onNodeWithText("動画対象").assertIsDisplayed()
+        composeRule.onNodeWithText("音楽対象").assertIsDisplayed()
+        composeRule.onAllNodesWithText("未分類対象").assertCountEquals(0)
+        composeRule.onNodeWithTag("category_filter_uncategorized").performScrollTo().performClick()
+        composeRule.onNodeWithText("未分類対象").assertIsDisplayed()
+        composeRule.onNodeWithTag("category_filter_all").performClick()
+        composeRule.onNodeWithText("動画対象").assertIsDisplayed()
+        composeRule.onNodeWithText("音楽対象").assertIsDisplayed()
+        composeRule.onNodeWithText("未分類対象").assertIsDisplayed()
+    }
+
+    @Test
+    fun `category filter selection and expansion survive activity recreation`() {
+        insert(Subscription("復元対象", BillingCycle.MONTHLY, 100, Currency.JPY, categoryName = "復元カテゴリ", id = "550e8400-e29b-41d4-a716-446655440013"))
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("category_filter_toggle").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("category_filter_toggle").performClick()
+        val categoryId = runBlocking { database.categoryDao().findByName("復元カテゴリ")!!.id }
+        composeRule.onNodeWithTag("category_filter_option_$categoryId").performScrollTo().performClick()
+        composeRule.activityRule.scenario.recreate()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("category_filter_toggle").assertIsSelected()
+        composeRule.onNodeWithTag("category_filter_toggle").assertTextContains("カテゴリ（1）")
+        composeRule.onNodeWithTag("category_filter_option_$categoryId").assertIsSelected()
+    }
+
+    @Test
     fun `period and list filters survive activity recreation`() {
         insert(Subscription("保存対象", BillingCycle.MONTHLY, 100, Currency.JPY, status = Status.INACTIVE, id = "550e8400-e29b-41d4-a716-446655440005"))
         composeRule.onNodeWithTag("tab_summary").performClick()

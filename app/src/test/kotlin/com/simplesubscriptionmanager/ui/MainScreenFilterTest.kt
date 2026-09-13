@@ -38,4 +38,52 @@ class MainScreenFilterTest {
                 .filter { it.status == Status.INACTIVE }.map { it.serviceName },
         )
     }
+
+    @Test
+    fun `selected categories use OR semantics and preserve category-less subscriptions`() {
+        val categorized = listOf(
+            Subscription("Video", BillingCycle.MONTHLY, 100, Currency.JPY, categoryName = "動画", categoryId = "video"),
+            Subscription("Music", BillingCycle.MONTHLY, 100, Currency.JPY, categoryName = "音楽", categoryId = "music"),
+            Subscription("Other", BillingCycle.MONTHLY, 100, Currency.JPY),
+        )
+
+        assertEquals(
+            listOf("Video", "Music"),
+            filterSubscriptions(categorized, query = "", showInactive = false, selectedCategoryIds = setOf("video", "music"))
+                .map { it.serviceName },
+        )
+        assertEquals(
+            listOf("Other"),
+            filterSubscriptions(categorized, query = "", showInactive = false, includeUncategorized = true)
+                .map { it.serviceName },
+        )
+    }
+
+    @Test
+    fun `category filter combines with query and inactive status using AND semantics`() {
+        val categorized = listOf(
+            Subscription("Video active", BillingCycle.MONTHLY, 100, Currency.JPY, categoryName = "動画", categoryId = "video"),
+            Subscription("Video inactive", BillingCycle.MONTHLY, 100, Currency.JPY, categoryName = "動画", categoryId = "video", status = Status.INACTIVE),
+            Subscription("Music active", BillingCycle.MONTHLY, 100, Currency.JPY, categoryName = "音楽", categoryId = "music"),
+        )
+
+        assertEquals(
+            listOf("Video inactive"),
+            filterSubscriptions(
+                categorized,
+                query = "inactive",
+                showInactive = true,
+                selectedCategoryIds = setOf("video"),
+            ).map { it.serviceName },
+        )
+    }
+
+    @Test
+    fun `empty category selection means no category restriction`() {
+        assertEquals(
+            subscriptions.map { it.serviceName }.filterNot { it == "ニュース" },
+            filterSubscriptions(subscriptions, query = "", showInactive = false, selectedCategoryIds = emptySet())
+                .map { it.serviceName },
+        )
+    }
 }

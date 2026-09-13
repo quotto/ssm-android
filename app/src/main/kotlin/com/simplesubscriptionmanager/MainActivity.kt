@@ -143,6 +143,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 
 /** Semantics-only visual contracts used by UI regression tests. */
 object UiDesignSemantics {
@@ -336,6 +338,7 @@ fun SubscriptionManagerApp(
                     onAdd = { navController.navigate(Destinations.EDIT) },
                     onDelete = deleteSubscription,
                     onDeleteSuccess = { coroutineScope.launch { snackbarHostState.showSnackbar(deletedMessage) } },
+                    onRetryCategories = viewModel::retryCategories,
                 )
             }
             composable(Destinations.EDIT) { entry ->
@@ -805,9 +808,13 @@ private fun ListScreen(
     onAdd: () -> Unit,
     onDelete: suspend (Subscription) -> Result<Unit>,
     onDeleteSuccess: () -> Unit,
+    onRetryCategories: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var showInactive by rememberSaveable { mutableStateOf(false) }
+    var selectedCategoryIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var includeUncategorized by rememberSaveable { mutableStateOf(false) }
+    var categoryFilterExpanded by rememberSaveable { mutableStateOf(false) }
     var pendingDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var deleteError by rememberSaveable { mutableStateOf(false) }
@@ -815,7 +822,23 @@ private fun ListScreen(
     val addDescription = stringResource(R.string.add_subscription)
     val inactiveDescription = stringResource(R.string.show_inactive)
     val clearDescription = stringResource(R.string.clear_search)
-    val subscriptions = filterSubscriptions(state.subscriptions, query, showInactive)
+    val selectedCategoryIdSet = selectedCategoryIds.toSet()
+    LaunchedEffect(state.categoriesLoaded, state.categories) {
+        if (state.categoriesLoaded && !state.categoryLoadError) {
+            val availableIds = state.categories.map { it.id }.toSet()
+            val validSelection = selectedCategoryIds.filter { it in availableIds }
+            if (validSelection != selectedCategoryIds) selectedCategoryIds = validSelection
+        }
+    }
+    val selectedCategories = state.categories.filter { it.id in selectedCategoryIdSet }
+    val selectedCategoryCount = selectedCategoryIds.size + if (includeUncategorized) 1 else 0
+    val subscriptions = filterSubscriptions(
+        state.subscriptions,
+        query,
+        showInactive,
+        selectedCategoryIds = selectedCategoryIdSet,
+        includeUncategorized = includeUncategorized,
+    )
     val pendingDelete = pendingDeleteId?.let { id -> state.subscriptions.firstOrNull { it.id == id } }
     Scaffold(
         topBar = {
@@ -883,12 +906,94 @@ private fun ListScreen(
                 )
             }
             item {
-                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.Start) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val expansionDescription = if (categoryFilterExpanded) {
+                        stringResource(R.string.category_filter_expanded)
+                    } else {
+                        stringResource(R.string.category_filter_collapsed)
+                    }
                     FilterChip(
                         selected = showInactive,
                         onClick = { showInactive = !showInactive },
                         label = { Text(stringResource(R.string.show_inactive)) },
                         modifier = Modifier.semantics { contentDescription = inactiveDescription },
+                    )
+                    val selectedCategoryNames = buildList {
+                        addAll(selectedCategories.map { it.name })
+                        val unresolvedCategoryName = when {
+                            !state.categoriesLoaded -> stringResource(R.string.category_filter_name_loading)
+                            state.categoryLoadError -> stringResource(R.string.category_filter_name_unavailable)
+                            else -> stringResource(R.string.category_filter_name_unresolved)
+                        }
+                        repeat((selectedCategoryIds.size - selectedCategories.size).coerceAtLeast(0)) {
+                            add(unresolvedCategoryName)
+                        }
+                        if (includeUncategorized) add(stringResource(R.string.category_none))
+                        if (isEmpty()) add(stringResource(R.string.category_all))
+                    }.joinToString("、")
+                    val categoryDescription = stringResource(
+                        R.string.category_filter_selected,
+                        selectedCategoryCount,
+                        selectedCategoryNames,
+                    )
+                    val categoryErrorDescription = if (state.categoryLoadError) {
+                        "、${stringResource(R.string.category_filter_load_failed)}"
+                    } else ""
+                    FilterChip(
+                        selected = selectedCategoryCount > 0,
+                        enabled = state.categoriesLoaded,
+                        onClick = { categoryFilterExpanded = !categoryFilterExpanded },
+                        label = {
+                            Text(
+                                if (selectedCategoryCount > 0) {
+                                    stringResource(R.string.category_filter_count, selectedCategoryCount)
+                                } else {
+                                    stringResource(R.string.category_filter)
+                                },
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (categoryFilterExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                contentDescription = null,
+                            )
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = "$categoryDescription、$expansionDescription$categoryErrorDescription"
+                        }.testTag("category_filter_toggle"),
+                    )
+                }
+            }
+            if (!state.categoriesLoaded) {
+                item {
+                    LoadingState(message = stringResource(R.string.category_loading), tag = "category_filter_loading")
+                }
+            } else if (state.categoryLoadError) {
+                item {
+                    CategoryFilterLoadError(onRetry = onRetryCategories)
+                }
+            } else if (categoryFilterExpanded) {
+                item {
+                    CategoryFilterOptions(
+                        categories = state.categories,
+                        selectedCategoryIds = selectedCategoryIdSet,
+                        includeUncategorized = includeUncategorized,
+                        onAllClick = {
+                            selectedCategoryIds = emptyList()
+                            includeUncategorized = false
+                        },
+                        onCategoryClick = { categoryId ->
+                            selectedCategoryIds = if (categoryId in selectedCategoryIdSet) {
+                                selectedCategoryIds.filterNot { it == categoryId }
+                            } else {
+                                selectedCategoryIds + categoryId
+                            }
+                        },
+                        onUncategorizedClick = { includeUncategorized = !includeUncategorized },
                     )
                 }
             }
@@ -959,6 +1064,69 @@ private fun ListScreen(
                     }
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun CategoryFilterLoadError(
+    onRetry: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            stringResource(R.string.category_load_error),
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("category_filter_error"),
+        )
+        TextButton(onClick = onRetry, modifier = Modifier.testTag("category_filter_retry")) {
+            Text(stringResource(R.string.retry))
+        }
+    }
+}
+
+@Composable
+private fun CategoryFilterOptions(
+    categories: List<Category>,
+    selectedCategoryIds: Set<String>,
+    includeUncategorized: Boolean,
+    onAllClick: () -> Unit,
+    onCategoryClick: (String) -> Unit,
+    onUncategorizedClick: () -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().testTag("category_filter_options"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilterChip(
+            selected = selectedCategoryIds.isEmpty() && !includeUncategorized,
+            onClick = onAllClick,
+            label = { Text(stringResource(R.string.category_all)) },
+            modifier = Modifier.heightIn(min = 48.dp).testTag("category_filter_all"),
+        )
+        categories.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }).forEach { category ->
+            FilterChip(
+                selected = category.id in selectedCategoryIds,
+                onClick = { onCategoryClick(category.id) },
+                label = { Text(category.name) },
+                leadingIcon = {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .background(parseCategoryColor(category.color) ?: MaterialTheme.colorScheme.primary, CircleShape),
+                    )
+                },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("category_filter_option_${category.id}"),
+            )
+        }
+        FilterChip(
+            selected = includeUncategorized,
+            onClick = onUncategorizedClick,
+            label = { Text(stringResource(R.string.category_none)) },
+            modifier = Modifier.heightIn(min = 48.dp).testTag("category_filter_uncategorized"),
         )
     }
 }
