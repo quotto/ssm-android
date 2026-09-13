@@ -391,8 +391,7 @@ class MainActivityTest {
         composeRule.onNodeWithTag("currency_usd").assertIsSelected()
         composeRule.onNodeWithTag("save_subscription").performClick()
         composeRule.onNodeWithTag("list_heading").assertIsDisplayed()
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("保存しました").fetchSemanticsNodes().isNotEmpty() }
-        composeRule.onNodeWithText("保存しました").assertIsDisplayed()
+        composeRule.onAllNodesWithText("保存しました").assertCountEquals(0)
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithContentDescription("新しいサービス、16,000円/年、編集可能").fetchSemanticsNodes().isNotEmpty()
@@ -596,6 +595,7 @@ class MainActivityTest {
         composeRule.waitUntil(15_000) {
             composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onAllNodesWithText("保存しました").assertCountEquals(0)
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithContentDescription("無効も表示").fetchSemanticsNodes().isNotEmpty()

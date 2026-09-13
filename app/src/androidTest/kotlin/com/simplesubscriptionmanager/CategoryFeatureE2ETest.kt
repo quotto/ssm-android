@@ -2,6 +2,7 @@ package com.simplesubscriptionmanager
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -96,6 +97,7 @@ class CategoryFeatureE2ETest {
         assertEquals("#FFA726", runBlocking { database.categoryDao().findByName("開発")!!.color })
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_add").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("開発").assertIsDisplayed()
+        composeRule.onAllNodesWithText("保存しました").assertCountEquals(0)
 
         composeRule.onNodeWithTag("tab_list").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty() }
@@ -127,6 +129,7 @@ class CategoryFeatureE2ETest {
         composeRule.waitUntil(5_000) { runBlocking { database.categoryDao().findByName("開発ツール") != null } }
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("開発ツール").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("開発ツール").assertIsDisplayed()
+        composeRule.onAllNodesWithText("保存しました").assertCountEquals(0)
 
         composeRule.onNodeWithTag("tab_list").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty() }
@@ -158,6 +161,8 @@ class CategoryFeatureE2ETest {
         composeRule.onNodeWithTag("category_editor_save").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("編集起点カテゴリ").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("編集起点カテゴリ").assertIsDisplayed()
+        composeRule.onAllNodesWithText("保存しました").assertCountEquals(0)
+        composeRule.onNodeWithTag("save_subscription").assertIsEnabled()
         composeRule.onNodeWithTag("save_subscription").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("編集起点サービス").fetchSemanticsNodes().isNotEmpty() }
     }

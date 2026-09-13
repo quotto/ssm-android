@@ -143,7 +143,6 @@ internal fun EditScreen(
     onCreateCategory: () -> Unit = {},
     createdCategoryId: String? = null,
     onCreatedCategoryConsumed: () -> Unit = {},
-    onCategoryCreatedMessage: () -> Unit = {},
 ) {
     val presetSelectDescription = stringResource(R.string.preset_select)
     val backDescription = stringResource(R.string.back)
@@ -206,7 +205,6 @@ internal fun EditScreen(
         if (createdCategoryId != null && categories.any { it.id == createdCategoryId }) {
             categoryId = createdCategoryId
             onCreatedCategoryConsumed()
-            onCategoryCreatedMessage()
         }
     }
 

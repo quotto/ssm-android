@@ -226,20 +226,21 @@ fun SubscriptionManagerApp(
             viewModel.consumePresetSyncError()
         }
     }
-    fun navigateToListWithMessage(message: String) {
+    fun navigateToList() {
         presetSelection = null
         navController.navigate(Destinations.LIST) {
             popUpTo(Destinations.LIST) { inclusive = false }
             launchSingleTop = true
         }
-        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
     }
-    fun navigateToCategoryWithMessage(message: String) {
+    fun showSavedMessage() {
+        coroutineScope.launch { snackbarHostState.showSnackbar(savedMessage) }
+    }
+    fun navigateToCategory() {
         navController.navigate(Destinations.CATEGORY) {
             popUpTo(Destinations.CATEGORY) { inclusive = false }
             launchSingleTop = true
         }
-        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
     }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val current = currentBackStackEntry?.destination?.route
@@ -351,7 +352,7 @@ fun SubscriptionManagerApp(
                         if (category == null) saveSubscription(subscription)
                         else saveSubscriptionWithCategory(subscription, category)
                     },
-                    onSaveSuccess = { navigateToListWithMessage(savedMessage) },
+                    onSaveSuccess = ::navigateToList,
                     presetSelection = presetSelection,
                     onPreset = { navController.navigate(Destinations.PRESET_SEARCH) },
                     onBack = { presetSelection = null; navController.popBackStack() },
@@ -359,7 +360,6 @@ fun SubscriptionManagerApp(
                     onCreateCategory = { navController.navigate(Destinations.CATEGORY_NEW_FROM_EDIT) },
                     createdCategoryId = createdCategoryId,
                     onCreatedCategoryConsumed = { entry.savedStateHandle.remove<String>(Destinations.CREATED_CATEGORY_ID) },
-                    onCategoryCreatedMessage = { coroutineScope.launch { snackbarHostState.showSnackbar(savedMessage) } },
                 )
             }
             composable(
@@ -382,7 +382,7 @@ fun SubscriptionManagerApp(
                             if (category == null) saveSubscription(subscription)
                             else saveSubscriptionWithCategory(subscription, category)
                         },
-                        onSaveSuccess = { navigateToListWithMessage(savedMessage) },
+                        onSaveSuccess = ::navigateToList,
                         presetSelection = presetSelection,
                         onPreset = { navController.navigate(Destinations.PRESET_SEARCH) },
                         onBack = { presetSelection = null; navController.popBackStack() },
@@ -390,7 +390,6 @@ fun SubscriptionManagerApp(
                         onCreateCategory = { navController.navigate(Destinations.CATEGORY_NEW_FROM_EDIT) },
                         createdCategoryId = createdCategoryId,
                         onCreatedCategoryConsumed = { entry.savedStateHandle.remove<String>(Destinations.CREATED_CATEGORY_ID) },
-                        onCategoryCreatedMessage = { coroutineScope.launch { snackbarHostState.showSnackbar(savedMessage) } },
                     )
                 }
             }
@@ -410,7 +409,7 @@ fun SubscriptionManagerApp(
                     SettingsScreen(
                         initialRate = state.exchangeRate,
                         onSave = saveExchangeRate,
-                        onSaveSuccess = { navigateToListWithMessage(savedMessage) },
+                        onSaveSuccess = { navigateToList(); showSavedMessage() },
                     )
                 } else {
                     SettingsLoadingScreen()
@@ -439,7 +438,7 @@ fun SubscriptionManagerApp(
                         existing = null,
                         categories = state.categories,
                         onSave = saveCategory,
-                        onSaved = { navigateToCategoryWithMessage(savedMessage) },
+                        onSaved = ::navigateToCategory,
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -486,7 +485,7 @@ fun SubscriptionManagerApp(
                         existing = category,
                         categories = state.categories,
                         onSave = saveCategory,
-                        onSaved = { navigateToCategoryWithMessage(savedMessage) },
+                        onSaved = ::navigateToCategory,
                         onBack = { navController.popBackStack() },
                     )
                 }
