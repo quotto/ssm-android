@@ -38,11 +38,16 @@ assert_not_contains "$WORKFLOW" 'contents: write'
 assert_contains "$WORKFLOW" 'cancel-in-progress: false'
 assert_contains "$WORKFLOW" 'environment:'
 assert_contains "$WORKFLOW" 'name: production'
-assert_contains "$WORKFLOW" 'actions/workflows/android-production.yml/runs'
+assert_contains "$WORKFLOW" 'quality_gate_run_id:'
+assert_contains "$WORKFLOW" 'inputs.quality_gate_run_id'
+assert_contains "$WORKFLOW" 'actions/runs/'
+assert_not_contains "$WORKFLOW" 'actions/workflows/android-production.yml/runs'
+assert_not_contains "$WORKFLOW" 'select_latest_quality_gate'
 assert_contains "$VERIFICATION" 'refs/heads/main'
 assert_contains "$VERIFICATION" 'head_branch == "main"'
+assert_contains "$VERIFICATION" 'path == ".github/workflows/android-production.yml"'
 assert_contains "$VERIFICATION" 'conclusion == "success"'
-assert_contains "$WORKFLOW" 'actions/runs/'
+assert_contains "$VERIFICATION" 'workflow_dispatch'
 assert_contains "$WORKFLOW" 'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093'
 assert_contains "$WORKFLOW" 'production-release-'
 assert_contains "$VERIFICATION" 'production-release.metadata.json'
@@ -55,6 +60,7 @@ assert_contains "$WORKFLOW" 'actions/artifacts\?per_page=100'
 assert_contains "$VERIFICATION" 'quality_gate_run_id'
 assert_contains "$VERIFICATION" 'source_commit_sha'
 assert_contains "$VERIFICATION" 'version_code'
+assert_contains "$VERIFICATION" 'run_number'
 assert_contains "$WORKFLOW" '安全停止'
 assert_contains "$WORKFLOW" 'source scripts/play_internal_verification.sh'
 assert_contains "$WORKFLOW" 'write_distribution_record play-internal-deployment-record.json'
@@ -83,17 +89,49 @@ test "$secret_line" -gt "$upload_line"
 
 # Execute the shared verification implementation with synthetic, non-secret fixtures.
 fixture_dir="$(mktemp -d)"
-jq -n '{workflow_runs: [
-  {id: 100, name: "Android production quality gate", event: "push", head_branch: "main", status: "completed", conclusion: "success", run_number: 100, run_attempt: 1, head_sha: ("a" * 40)},
-  {id: 101, name: "Android production quality gate", event: "push", head_branch: "main", status: "completed", conclusion: "success", run_number: 101, run_attempt: 1, head_sha: ("b" * 40)},
-  {id: 102, name: "Android production quality gate", event: "push", head_branch: "main", status: "completed", conclusion: "failure", run_number: 102, run_attempt: 1, head_sha: ("c" * 40)}
-]}' > "$fixture_dir/runs.json"
+jq -n '{id: 101, name: "Android production quality gate", path: ".github/workflows/android-production.yml", event: "workflow_dispatch", head_branch: "main", status: "completed", conclusion: "success", run_number: 101, run_attempt: 1, head_sha: ("b" * 40)}' > "$fixture_dir/run.json"
 jq -n '{artifacts: [{id: 777, name: "production-release-101", expired: false}]}' > "$fixture_dir/artifacts.json"
 
 source "$VERIFICATION"
-selected_run="$(select_latest_quality_gate < "$fixture_dir/runs.json")"
-test "$(jq -r '.id' <<<"$selected_run")" = "101"
-verify_quality_gate_source_run "$selected_run" 101 101 "$(printf 'b%.0s' {1..40})"
+require_quality_gate_run_id 101
+for invalid_integer in " 1" "1 " $'1\n2' "1/../2" "%0a1" "01" "0"; do
+  if require_quality_gate_run_id "$invalid_integer"; then
+    echo "require_quality_gate_run_id unexpectedly accepted invalid input" >&2
+    exit 1
+  fi
+  if require_expected_version_code "$invalid_integer"; then
+    echo "require_expected_version_code unexpectedly accepted invalid input" >&2
+    exit 1
+  fi
+done
+verify_quality_gate_source_run "$(<"$fixture_dir/run.json")" 101 101 "$(printf 'b%.0s' {1..40})"
+verify_quality_gate_source_run \
+  "$(jq '.event = "push"' "$fixture_dir/run.json")" 101 101 "$(printf 'b%.0s' {1..40})"
+if verify_quality_gate_source_run \
+  "$(jq '.event = "pull_request"' "$fixture_dir/run.json")" 101 101 "$(printf 'b%.0s' {1..40})"; then
+  echo 'verify_quality_gate_source_run unexpectedly accepted pull_request' >&2
+  exit 1
+fi
+if verify_quality_gate_source_run \
+  "$(jq '.head_branch = "release"' "$fixture_dir/run.json")" 101 101 "$(printf 'b%.0s' {1..40})"; then
+  echo 'verify_quality_gate_source_run unexpectedly accepted a non-main branch' >&2
+  exit 1
+fi
+if verify_quality_gate_source_run \
+  "$(jq '.conclusion = "failure"' "$fixture_dir/run.json")" 101 101 "$(printf 'b%.0s' {1..40})"; then
+  echo 'verify_quality_gate_source_run unexpectedly accepted a failed run' >&2
+  exit 1
+fi
+if verify_quality_gate_source_run \
+  "$(jq '.run_attempt = 2' "$fixture_dir/run.json")" 101 101 "$(printf 'b%.0s' {1..40})"; then
+  echo 'verify_quality_gate_source_run unexpectedly accepted a rerun attempt' >&2
+  exit 1
+fi
+if verify_quality_gate_source_run \
+  "$(jq '.path = ".github/workflows/other.yml"' "$fixture_dir/run.json")" 101 101 "$(printf 'b%.0s' {1..40})"; then
+  echo 'verify_quality_gate_source_run unexpectedly accepted a different workflow path' >&2
+  exit 1
+fi
 test "$(select_exact_quality_gate_artifact "$(<"$fixture_dir/artifacts.json")" production-release-101)" = "777"
 
 jq -n '{quality_gate_run_id: "100", source_commit_sha: ("a" * 40), version_code: "42", workflow_ref: "refs/heads/main"}' \

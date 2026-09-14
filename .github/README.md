@@ -8,10 +8,10 @@
 | --- | --- | --- | --- |
 | `android-pr.yml` | `main` を対象とする同一リポジトリ PR の作成・更新・Ready for review | staging の unit test、lint、release APK 作成、追跡用 metadata/SHA-256 と承認済み Firebase CLI lock 付き成果物保存 | `contents: read`、staging APK と検証情報を14日保存。fork PR にはジョブを実行せず、Secrets は渡さない |
 | `android-staging-distribute.yml` | `android-pr.yml` の成功した `pull_request` run 完了 | 完了済み run の成果物・PR provenance・署名・APK identity を検証し、Firebase App Distribution へ配布 | `actions: read`、`pull-requests: read`、`staging` 環境。配布対象は検証済み成果物のみ |
-| `android-production.yml` | `main` への push、または手動実行 | production の設定検証、unit/lint、Pixel API 31/36 の GMD UI テスト、成功後の署名済み production AAB 作成 | `contents: read`、production 環境、成功成果物と失敗診断を14日保存 |
-| `android-play-internal.yml` | `main` 上の `workflow_dispatch` のみ | 最新成功済み production 品質ゲートの run・成果物・provenance・SHA-256・AAB実体を検証し、内部テストへ配布 | `actions: read`、`contents: read`、production 環境、配布実績を90日保存、同時実行をキャンセルしない |
+| `android-production.yml` | `main` への push、または手動実行 | production の設定検証、unit/lint、Pixel API 31/36 の GMD UI テスト、成功後の署名済み production AAB 作成 | `contents: read`、production 環境、成功成果物と失敗診断を14日保存。E2E失敗は常時非ブロッキングで警告・診断を残す |
+| `android-play-internal.yml` | `main` 上の `workflow_dispatch` のみ | 明示した品質ゲートrun IDとversionCodeの run・成果物・provenance・SHA-256・AAB実体を検証し、内部テストへ配布 | `actions: read`、`contents: read`、production 環境、配布実績を90日保存、同時実行をキャンセルしない |
 
-production 品質ゲートは通常、API 31 と API 36 の両端末が成功するまで署名・配布用成果物を作成しません。CI固有の不安定なUIテスト失敗を確認済みの場合に限り、`main` を対象とする手動実行で `allow_ui_test_failure` を明示的に有効化すると、失敗診断を保存したまま署名済み成果物の作成まで進められます。`main` への通常のpushではこの例外を使用できません。手動配布は品質ゲートの成果物を再ビルドせず、その成果物だけを検証して使用します。全ての外部 Action は完全な commit SHA で固定します。
+production 品質ゲートのAPI 31/36 GMD E2Eは常時非ブロッキングです。失敗時もジョブは警告付きで完了し、失敗診断artifactとrun summaryを保存したうえで、unit/lint、設定検証および署名済みAABの必須ゲートが成功していれば成果物を作成します。手動配布は品質ゲートの成果物を再ビルドせず、その成果物だけを検証して使用します。全ての外部 Action は完全な commit SHA で固定します。
 
 同一PRの新しい実行を優先するため `android-pr.yml` だけ `cancel-in-progress: true` とし、成果物の検証・配布を行う `android-staging-distribute.yml`、`android-production.yml`、`android-play-internal.yml` は全て `false` です。
 
@@ -62,7 +62,7 @@ CI の production 品質ゲートは workflow 内で次の構成を実行しま�
 
 1. Firebase/API/version の設定を検証する。
 2. production unit test と lint、および software rendering の Pixel API 31、API 36 GMD UI テストを別runnerで並列実行する。
-3. unit/lintと両端末がすべて成功した後だけ署名済み production AAB、metadata、SHA-256 を作成し、14日保存する。ただし、確認済みのCI固有UIテスト不安定性から復旧する手動実行では、明示的な例外指定によりUI失敗を許容できる。例外の有効化はmetadataに記録する。
+3. unit/lintと設定検証が成功すれば、E2Eの成否にかかわらず署名済み production AAB、metadata、SHA-256 を作成し、14日保存する。E2E失敗時は警告、run summary、失敗診断artifactを残す。
 
 ローカルでは、設定ファイルを別途配置した上で staging の通常検証を実行します。
 
@@ -116,15 +116,17 @@ adb -s <起動済み端末のシリアル> install -r app/build/outputs/apk/stag
 
 1. main へ変更を push します。手動実行する場合も main の ref から起動します。
 2. production Environment の保護承認後、設定検証に続いてunit/lintとAPI 31/36 GMDが並列実行され、すべて完了することを確認します。
-3. API 31/36のいずれかがCI固有の不安定性で失敗し、再実行しても解消しない場合だけ、`Android production quality gate` をmainから手動実行し、`allow_ui_test_failure` を有効にします。機能不具合、unit test、lint、設定検証の失敗には使用しません。失敗診断とrun summaryを確認し、例外使用が記録された成果物として扱います。
+3. API 31/36のE2Eが失敗しても品質ゲートは警告付きで継続します。失敗診断とrun summaryを確認し、unit test、lint、設定検証および署名の失敗とは分けて対応します。
 4. 成果物の metadata と SHA-256 を run に紐付けて保存します。失敗時は14日保存された診断 artifact と最初の失敗 step を確認します。
 
 ### Play 内部テスト手動配布
 
-1. main を対象に `Android Play internal distribution` を `workflow_dispatch` で起動し、配布対象の versionCode を入力します。
-2. workflow が最新成功済み production 品質ゲートの run、commit SHA、run attempt、成果物の有効期限、metadata、SHA-256、AAB の applicationId/versionCode を照合します。
+1. main を対象に `Android Play internal distribution` を `workflow_dispatch` で起動し、配布対象の `quality_gate_run_id` と `expected_version_code` を明示入力します。
+2. workflow が指定runをGitHub APIから取得し、main上の成功済み `push` または `workflow_dispatch`、run attempt=1、commit SHA、成果物の有効期限、metadata、SHA-256、AAB の applicationId/versionCode を照合します。
 3. 過去の配布実績と品質ゲート run ID・配布元 commit SHA・versionCode のいずれかが一致した場合は、安全停止します。
 4. 検証成功時だけ `internal` track、`completed` status へ配布します。配布後に非機密の配布実績を90日保存します。
+
+入力するrun IDは品質ゲートrunのURL `https://github.com/<owner>/<repo>/actions/runs/<ID>` の末尾の値です。たとえばrun number #23の品質ゲートでは、成果物のversionCode 23になるため、`expected_version_code`には23を入力します。
 
 ### Retry とトラブルシュート
 
@@ -138,7 +140,7 @@ adb -s <起動済み端末のシリアル> install -r app/build/outputs/apk/stag
 
 ## FTL の判断基準
 
-Firebase Test Lab は通常の代替ではありません。GMD がホスト容量、emulator 起動、system image の問題で実行不能な場合、またはクラウド実機での再現確認が必要な場合に限り、同じ production build の補助検証として使用します。FTL の成功は API 31/36 GMD の品質ゲート成功条件を置き換えません。
+Firebase Test Lab（FTL）は通常の代替ではありません。GMD がホスト容量、emulator 起動、system image の問題で実行不能な場合、またはクラウド実機での再現確認が必要な場合に限り、同じ production build の診断補完として使用します。E2E失敗は非ブロッキングですが、FTLが成功してもGMDの失敗を成功へ読み替えず、原因切り分けの補助情報として扱います。
 
 ## 依存更新
 

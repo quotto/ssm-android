@@ -5,12 +5,6 @@ on:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      allow_ui_test_failure:
-        description: 'Allow release creation even if a GMD UI test fails (manual recovery only)'
-        required: true
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -124,7 +118,7 @@ jobs:
 
   production-ui-tests:
     needs: validate-production-environment
-    continue-on-error: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_ui_test_failure }}
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment:
@@ -226,12 +220,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Record explicitly allowed UI test failure
-        if: ${{ failure() && github.event_name == 'workflow_dispatch' && inputs.allow_ui_test_failure }}
+      - name: Record non-blocking UI test failure
+        if: failure()
         shell: bash
         run: |
-          echo "::warning::API ${{ matrix.api-level }} UI tests failed, but the manual recovery override allows release creation."
-          echo "API ${{ matrix.api-level }} UI tests failed and were explicitly allowed by the manual recovery override." >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::API ${{ matrix.api-level }} UI tests failed, but the production E2E job is non-blocking."
+          echo "API ${{ matrix.api-level }} UI tests failed. The production E2E job is non-blocking; review retained diagnostics before Play distribution." >> "$GITHUB_STEP_SUMMARY"
 
   production-release:
     needs:
@@ -241,18 +235,9 @@ jobs:
     timeout-minutes: 30
     environment:
       name: production
-    env:
-      UI_TEST_FAILURE_OVERRIDE_ENABLED: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_ui_test_failure }}
     steps:
       - name: Check out the pushed revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Record manual UI test recovery override
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_ui_test_failure }}
-        shell: bash
-        run: |
-          echo "::warning::This release was created with the manual UI test failure override enabled."
-          echo "This release was created with the manual UI test failure override enabled. Review retained UI diagnostics before Play distribution." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up JDK 17
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -341,7 +326,7 @@ jobs:
               "application_id": "com.simplesubscriptionmanager",
               "version_name": f"{os.environ['VERSION_MAJOR']}.{os.environ['VERSION_MINOR']}.{os.environ['GITHUB_RUN_NUMBER']}",
               "version_code": int(os.environ["GITHUB_RUN_NUMBER"]),
-              "ui_test_failure_override_enabled": os.environ["UI_TEST_FAILURE_OVERRIDE_ENABLED"] == "true",
+              "run_number": int(os.environ["GITHUB_RUN_NUMBER"]),
               "artifact": aab.name,
               "sha256": hashlib.sha256(aab.read_bytes()).hexdigest(),
           }

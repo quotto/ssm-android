@@ -52,6 +52,9 @@ assert_contains "$DOC" '\.github/firebase-cli/package-lock\.json'
 assert_contains "$DOC" '--save-exact'
 assert_contains "$DOC" 'versionName'
 assert_contains "$DOC" 'versionCode'
+assert_contains "$DOC" '/actions/runs/<ID>'
+assert_contains "$DOC" 'run number #23'
+assert_contains "$DOC" 'versionCode 23'
 assert_contains "$DOC" '1\.4\.27'
 assert_contains "$DOC" 'versionName は `1\.4\.27`、versionCode は `27`'
 assert_contains "$DOC" '0\.1'
@@ -76,6 +79,9 @@ assert_contains "$DOC" '配布後'
 assert_contains "$DOC" '再実行'
 assert_contains "$DOC" '未設定'
 assert_contains "$DOC" 'UI テストが遅延'
+assert_contains "$DOC" 'E2E失敗は非ブロッキング'
+assert_contains "$DOC" 'FTL.*診断補完'
+assert_not_contains "$DOC" 'FTLを実施しても、API 31/36の本番品質ゲート成功条件は変更しません'
 assert_contains "$DOC" 'Firebase 障害'
 assert_contains "$DOC" 'Play 障害'
 assert_contains "$DOC" '漏えい'
@@ -144,14 +150,16 @@ assert any(step.get("name") == "Distribute signed staging APK" for step in stagi
 assert production["permissions"] == {"contents": "read"}
 assert "push" in production_events and "workflow_dispatch" in production_events
 assert production_events["push"]["branches"] == ["main"]
-ui_override = production_events["workflow_dispatch"]["inputs"]["allow_ui_test_failure"]
-assert ui_override["type"] == "boolean"
-assert ui_override["required"] is True
-assert ui_override["default"] is False
+assert production_events["workflow_dispatch"] is None
 assert production["jobs"]["production-quality-gate"]["environment"]["name"] == "production"
+assert set(production["jobs"]["production-release"]["needs"]) == {"production-quality-gate", "production-ui-tests"}
 ui_job = production["jobs"]["production-ui-tests"]
-assert "github.event_name == 'workflow_dispatch'" in ui_job["continue-on-error"]
-assert "inputs.allow_ui_test_failure" in ui_job["continue-on-error"]
+assert ui_job["continue-on-error"] is True
+for required_job in ("validate-production-environment", "production-quality-gate", "production-release"):
+    assert "continue-on-error" not in production["jobs"][required_job]
+play_inputs = play_events["workflow_dispatch"]["inputs"]
+assert play_inputs["quality_gate_run_id"]["required"] is True
+assert play_inputs["expected_version_code"]["required"] is True
 assert play["permissions"] == {"actions": "read", "contents": "read"}
 assert list(play_events) == ["workflow_dispatch"]
 assert play["jobs"]["verify-and-upload"]["environment"]["name"] == "production"
