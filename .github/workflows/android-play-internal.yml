@@ -3,6 +3,10 @@ name: Android Play internal distribution
 on:
   workflow_dispatch:
     inputs:
+      quality_gate_run_id:
+        description: "配布対象として確認したproduction品質ゲートのrun ID"
+        required: true
+        type: string
       expected_version_code:
         description: "配布対象として確認したproduction品質ゲートのversionCode"
         required: true
@@ -28,19 +32,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Find the latest successful main production gate
+      - name: Fetch the explicitly selected production gate run
         env:
           GH_TOKEN: ${{ github.token }}
+          QUALITY_GATE_RUN_ID_INPUT: ${{ inputs.quality_gate_run_id }}
         shell: bash
         run: |
           set -euo pipefail
           source scripts/play_internal_verification.sh
           require_main_ref
-          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android-production.yml/runs?branch=main&status=success&per_page=100")"
-          source_run="$(select_latest_quality_gate <<<"$runs")"
-          test -n "$source_run"
+          require_quality_gate_run_id "$QUALITY_GATE_RUN_ID_INPUT"
+          source_run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QUALITY_GATE_RUN_ID_INPUT")"
+          verify_quality_gate_source_run "$source_run" "$QUALITY_GATE_RUN_ID_INPUT" \
+            "$(jq -r '.run_number | tostring' <<<"$source_run")" \
+            "$(jq -r '.head_sha' <<<"$source_run")"
           {
-            echo "QUALITY_GATE_RUN_ID=$(jq -r '.id' <<<"$source_run")"
+            echo "QUALITY_GATE_RUN_ID=$QUALITY_GATE_RUN_ID_INPUT"
             echo "QUALITY_GATE_RUN_NUMBER=$(jq -r '.run_number' <<<"$source_run")"
             echo "QUALITY_GATE_HEAD_SHA=$(jq -r '.head_sha' <<<"$source_run")"
             echo "QUALITY_GATE_RUN_ATTEMPT=$(jq -r '.run_attempt' <<<"$source_run")"
@@ -53,6 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           source scripts/play_internal_verification.sh
+          require_quality_gate_run_id "$QUALITY_GATE_RUN_ID"
           test "$QUALITY_GATE_RUN_ATTEMPT" = "1"
           source_run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QUALITY_GATE_RUN_ID")"
           verify_quality_gate_source_run \

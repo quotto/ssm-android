@@ -9,23 +9,13 @@ require_main_ref() {
 }
 
 require_expected_version_code() {
-    local version_code="${1:?versionCode is required}"
-    test "$version_code" = "${version_code//[^0-9]/}"
-    test "$version_code" -gt 0
+    local version_code="${1:-}"
+    [[ "$version_code" =~ ^[1-9][0-9]*$ ]]
 }
 
-select_latest_quality_gate() {
-    jq -e '
-        [.workflow_runs[]
-          | select(.name == "Android production quality gate")
-          | select(.event == "push")
-          | select(.head_branch == "main")
-          | select(.status == "completed")
-          | select(.conclusion == "success")]
-        | sort_by(.run_number)
-        | reverse
-        | .[0] // empty
-    '
+require_quality_gate_run_id() {
+    local run_id="${1:-}"
+    [[ "$run_id" =~ ^[1-9][0-9]*$ ]]
 }
 
 verify_quality_gate_source_run() {
@@ -34,15 +24,22 @@ verify_quality_gate_source_run() {
     local expected_run_number="$3"
     local expected_head_sha="$4"
 
-    test "$(jq -r '.name' <<<"$source_run")" = "Android production quality gate"
-    test "$(jq -r '.event' <<<"$source_run")" = "push"
-    test "$(jq -r '.head_branch' <<<"$source_run")" = "main"
-    test "$(jq -r '.status' <<<"$source_run")" = "completed"
-    test "$(jq -r '.conclusion' <<<"$source_run")" = "success"
-    test "$(jq -r '.id | tostring' <<<"$source_run")" = "$expected_run_id"
-    test "$(jq -r '.head_sha' <<<"$source_run")" = "$expected_head_sha"
-    test "$(jq -r '.run_number | tostring' <<<"$source_run")" = "$expected_run_number"
-    test "$(jq -r '.run_attempt | tostring' <<<"$source_run")" = "1"
+    require_quality_gate_run_id "$expected_run_id"
+    require_expected_version_code "$expected_run_number"
+    jq -e \
+        --arg expected_run_id "$expected_run_id" \
+        --arg expected_run_number "$expected_run_number" \
+        --arg expected_head_sha "$expected_head_sha" \
+        '.name == "Android production quality gate"
+         and .path == ".github/workflows/android-production.yml"
+         and (.event == "push" or .event == "workflow_dispatch")
+         and .head_branch == "main"
+         and .status == "completed"
+         and .conclusion == "success"
+         and (.id | tostring) == $expected_run_id
+         and .head_sha == $expected_head_sha
+         and (.run_number | tostring) == $expected_run_number
+         and (.run_attempt | tostring) == "1"' <<<"$source_run" > /dev/null
 }
 
 select_exact_quality_gate_artifact() {
@@ -63,7 +60,9 @@ verify_aab_artifact() {
     local expected_version_code="$6"
     local bundletool_jar="$7"
 
+    require_quality_gate_run_id "$quality_gate_run_id"
     require_expected_version_code "$expected_version_code"
+    require_expected_version_code "$quality_gate_run_number"
     test -d "$artifact_dir"
     test -z "$(find "$artifact_dir" -type l -print -quit)"
     test "$(find "$artifact_dir" -mindepth 1 -maxdepth 1 -type f | wc -l | tr -d '[:space:]')" = "3"
@@ -84,6 +83,7 @@ verify_aab_artifact() {
         '.repository == $repository
          and .workflow == $workflow
          and (.workflow_run_id | tostring) == $run_id
+         and (.run_number | tostring) == $quality_run_number
          and .commit_sha == $commit_sha
          and .ref == "main"
          and .variant == "productionRelease"
