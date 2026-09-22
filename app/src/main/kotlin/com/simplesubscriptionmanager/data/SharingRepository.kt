@@ -11,12 +11,12 @@ private const val UPLOAD_CHUNK_SIZE = 100
 class SharingRepository(
     private val database: AppDatabase,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
-) {
+) : com.simplesubscriptionmanager.sync.SharingSyncStore {
     private val subscriptionDao = database.subscriptionDao()
     private val categoryDao = database.categoryDao()
     private val sharingDao = database.sharingDao()
 
-    suspend fun currentState(): SharingStateEntity? = sharingDao.getState()
+    override suspend fun currentState(): SharingStateEntity? = sharingDao.getState()
 
     suspend fun pendingOperation(): SharingOperationEntity? = sharingDao.getOperation()
 
@@ -25,9 +25,9 @@ class SharingRepository(
     /**
      * Roomのトランザクション境界をRepositoryに集約し、完全検証済みsnapshotだけを置換する。
      */
-    suspend fun applySnapshot(
+    override suspend fun applySnapshot(
         snapshot: SharingWorkspaceSnapshot,
-        completedOperation: Boolean = false,
+        completedOperation: Boolean,
     ): Result<Unit> {
         SharingSnapshotValidator.validate(snapshot).getOrElse { return Result.failure(it) }
         return runCatching {
@@ -78,6 +78,9 @@ class SharingRepository(
             }
         }
     }
+
+    suspend fun applySnapshot(snapshot: SharingWorkspaceSnapshot): Result<Unit> =
+        applySnapshot(snapshot, completedOperation = false)
 
     /** 現在のローカルデータを不変upload表へ複製し、再送に必要な状態を同時保存する。 */
     suspend fun beginStartUpload(

@@ -153,12 +153,12 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 スナップショット適用前に次を全件検証する。不正項目を`mapNotNull`で捨てず、全体を失敗として旧スナップショットを維持する。
 
 - workspace、membership、category、subscriptionのIDがUUIDで、各集合内に重複しない。
-- workspace revisionと全item revisionが1以上である。
+- workspace revisionと全item revisionが1〜9,007,199,254,740,991である。
 - membersは1〜3件、OWNERが正確に1件で、snapshot roleが`OWNER`または`MEMBER`である。
 - カテゴリは100件以下、サブスクリプションは1,000件以下で、名称は1〜100 Unicode code point、制御文字と末尾空白を含まない。Android要件では先頭空白を許容する。
 - カテゴリ名は既存検証後の完全一致で重複せず、色は標準12色である。
 - subscriptionの列挙値、0〜100,000,000の安全な整数、カテゴリ参照、ID重複を検証する。
-- createdAtとupdatedAtが必須のUnix epoch millisecondsで、0以上かつcreatedAtがupdatedAtより後でない。
+- createdAtとupdatedAtが必須のUnix epoch millisecondsで、1〜9,007,199,254,740,991かつcreatedAtがupdatedAtより後でない。
 
 失効初期化はサブスクリプション、カテゴリ、sharing state、pending mutationを同一トランザクションで削除し、初期カテゴリ2件を再投入する。OWNERのcloud delete成功時はサブスクリプションとカテゴリを維持してserver revisionと共有メタデータだけを除去する。
 

@@ -1,6 +1,9 @@
 package com.simplesubscriptionmanager
 
 import android.os.Bundle
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
@@ -106,6 +109,7 @@ import com.simplesubscriptionmanager.data.CategoryRepository
 import com.simplesubscriptionmanager.data.PresetRepository
 import com.simplesubscriptionmanager.data.PresetEntity
 import com.simplesubscriptionmanager.data.SubscriptionRepository
+import com.simplesubscriptionmanager.data.SharingRepository
 import com.simplesubscriptionmanager.domain.Status
 import com.simplesubscriptionmanager.domain.Subscription
 import com.simplesubscriptionmanager.domain.Category
@@ -127,7 +131,9 @@ import com.simplesubscriptionmanager.ui.parseCategoryColor
 import com.simplesubscriptionmanager.ui.categoryContentColor
 import com.simplesubscriptionmanager.network.FirebaseAnonymousAuthProvider
 import com.simplesubscriptionmanager.network.PresetApiClient
+import com.simplesubscriptionmanager.network.SharingApiClient
 import com.simplesubscriptionmanager.sync.PresetSynchronizer
+import com.simplesubscriptionmanager.sync.SharingCoordinator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -160,6 +166,7 @@ class MainActivity : ComponentActivity() {
         val database = AppDatabase.getInstance(applicationContext)
         val preferences = PreferencesRepository(applicationContext)
         val presetRepository = PresetRepository(database)
+        val sharingRepository = SharingRepository(database)
         val synchronizer = PresetSynchronizer(
             api = PresetApiClient(tokenProvider = FirebaseAnonymousAuthProvider()),
             snapshotStore = presetRepository,
@@ -171,6 +178,11 @@ class MainActivity : ComponentActivity() {
             presetSynchronizer = synchronizer,
             presetReader = presetRepository,
             categoryRepository = CategoryRepository(database.categoryDao()),
+            sharingCoordinator = SharingCoordinator(
+                api = SharingApiClient(tokenProvider = FirebaseAnonymousAuthProvider()),
+                store = sharingRepository,
+                networkAvailable = { isNetworkAvailable(applicationContext) },
+            ),
         )
     }
 
@@ -179,6 +191,23 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent { SubscriptionManagerTheme { SubscriptionManagerApp(viewModel) } }
     }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppForeground()
+    }
+
+    override fun onStop() {
+        viewModel.onAppBackground()
+        super.onStop()
+    }
+}
+
+private fun isNetworkAvailable(context: Context): Boolean {
+    val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    val network = connectivity.activeNetwork ?: return false
+    val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
 private object Destinations {
@@ -246,6 +275,11 @@ fun SubscriptionManagerApp(
     }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val current = currentBackStackEntry?.destination?.route
+    LaunchedEffect(current) {
+        if (current == Destinations.LIST || current == Destinations.CATEGORY) {
+            viewModel.onListReloaded()
+        }
+    }
     val showBottomBar = current == Destinations.SUMMARY || current == Destinations.LIST ||
         current == Destinations.SETTINGS || current == Destinations.CATEGORY ||
         current == Destinations.PRESET_SEARCH

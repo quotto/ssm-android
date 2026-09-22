@@ -17,6 +17,7 @@ import com.simplesubscriptionmanager.domain.SummaryBreakdown
 import com.simplesubscriptionmanager.domain.SummaryPeriod
 import com.simplesubscriptionmanager.domain.summarizeCategories
 import com.simplesubscriptionmanager.sync.PresetSyncRunner
+import com.simplesubscriptionmanager.sync.SharingCoordinator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,6 +54,7 @@ class MainViewModel(
     private val presetSynchronizer: PresetSyncRunner? = null,
     private val presetReader: PresetReader? = null,
     private val categoryRepository: CategoryRepository? = null,
+    private val sharingCoordinator: SharingCoordinator? = null,
 ) : ViewModel() {
     private val presetSyncError = MutableStateFlow(false)
     private val categoryReloadRequests = MutableStateFlow(0)
@@ -112,37 +114,73 @@ class MainViewModel(
                 if (synchronizer.synchronize().isFailure) presetSyncError.value = true
             }
         }
+        sharingCoordinator?.let { coordinator ->
+            viewModelScope.launch { coordinator.startup() }
+        }
     }
 
-    suspend fun save(subscription: Subscription): Result<Unit> =
-        if (subscription.id.isBlank()) subscriptionsRepository.add(subscription) else subscriptionsRepository.update(subscription)
-
-    suspend fun saveWithCategory(subscription: Subscription, category: Category?): Result<Unit> =
-        if (subscription.id.isBlank()) {
-            subscriptionsRepository.addWithCategory(subscription, category)
-        } else {
-            subscriptionsRepository.updateWithCategory(subscription, category)
+    fun onAppForeground() {
+        sharingCoordinator?.let { coordinator ->
+            viewModelScope.launch { coordinator.onForeground() }
         }
+    }
+
+    fun onAppBackground() {
+        sharingCoordinator?.onBackground()
+    }
+
+    fun refreshSharing() {
+        sharingCoordinator?.let { coordinator ->
+            viewModelScope.launch { coordinator.manualRefresh() }
+        }
+    }
+
+    fun onListReloaded() {
+        sharingCoordinator?.let { coordinator ->
+            viewModelScope.launch { coordinator.synchronize() }
+        }
+    }
+
+    suspend fun save(subscription: Subscription): Result<Unit> {
+        sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
+        return afterLocalMutation(
+            if (subscription.id.isBlank()) subscriptionsRepository.add(subscription) else subscriptionsRepository.update(subscription),
+        )
+    }
+
+    suspend fun saveWithCategory(subscription: Subscription, category: Category?): Result<Unit> {
+        sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
+        return afterLocalMutation(
+            if (subscription.id.isBlank()) {
+                subscriptionsRepository.addWithCategory(subscription, category)
+            } else {
+                subscriptionsRepository.updateWithCategory(subscription, category)
+            },
+        )
+    }
 
     suspend fun saveCategory(category: Category): Result<Category> {
+        sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
         val repository = categoryRepository
             ?: return Result.failure(IllegalStateException("カテゴリを保存できません"))
-        return if (category.id.isBlank()) {
+        return afterLocalMutation(if (category.id.isBlank()) {
             repository.add(category)
         } else {
             repository.update(category).map { category }
-        }
+        })
     }
 
     suspend fun deleteCategory(category: Category): Result<Unit> {
+        sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
         val repository = categoryRepository
             ?: return Result.failure(IllegalStateException("カテゴリを削除できません"))
-        return repository.delete(category)
+        return afterLocalMutation(repository.delete(category))
     }
 
     suspend fun delete(subscription: Subscription): Result<Unit> = try {
+        sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
         subscriptionsRepository.delete(subscription)
-        Result.success(Unit)
+        afterLocalMutation(Result.success(Unit))
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
@@ -161,7 +199,22 @@ class MainViewModel(
 
     fun retryCategories() {
         categoryReloadRequests.value += 1
+        sharingCoordinator?.let { coordinator ->
+            viewModelScope.launch { coordinator.synchronize() }
+        }
     }
+
+    private fun <T> afterLocalMutation(result: Result<T>): Result<T> {
+        if (result.isSuccess) {
+            sharingCoordinator?.let { coordinator ->
+                viewModelScope.launch { coordinator.afterMutation() }
+            }
+        }
+        return result
+    }
+
+    private suspend fun sharingMutationBlockReason(): String? =
+        sharingCoordinator?.canMutate()?.takeUnless { it.allowed }?.reason
 
     companion object {
         fun factory(
@@ -170,6 +223,7 @@ class MainViewModel(
             presetSynchronizer: PresetSyncRunner? = null,
             presetReader: PresetReader? = null,
             categoryRepository: CategoryRepository? = null,
+            sharingCoordinator: SharingCoordinator? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = MainViewModel(
@@ -178,6 +232,7 @@ class MainViewModel(
                 presetSynchronizer,
                 presetReader,
                 categoryRepository,
+                sharingCoordinator,
             ) as T
         }
     }
