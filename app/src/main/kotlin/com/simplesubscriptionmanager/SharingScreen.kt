@@ -33,12 +33,22 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.simplesubscriptionmanager.data.SharingRole
+import com.simplesubscriptionmanager.data.SharingOperationType
 import com.simplesubscriptionmanager.ui.MainViewModel
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.launch
 
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-internal fun SharingScreen(state: MainViewModel.SharingUiState, onStart: suspend () -> Result<Unit>) {
+internal fun SharingScreen(
+    state: MainViewModel.SharingUiState,
+    inviteToken: String? = null,
+    invite: MainViewModel.InviteUiState = MainViewModel.InviteUiState(),
+    onStart: suspend () -> Result<Unit> = { Result.success(Unit) },
+    onAcceptInvite: suspend () -> Result<Unit> = { Result.success(Unit) },
+    onDismissInvite: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var agreed by remember { mutableStateOf(false) }
@@ -53,8 +63,13 @@ internal fun SharingScreen(state: MainViewModel.SharingUiState, onStart: suspend
             when {
                 state.role == SharingRole.OWNER -> Text(stringResource(R.string.sharing_owner_status))
                 state.role == SharingRole.MEMBER -> Text(stringResource(R.string.sharing_member_status))
+                inviteToken != null -> InviteContent(invite, onAcceptInvite, onDismissInvite)
                 else -> {
                     Text(stringResource(R.string.sharing_local_status), style = MaterialTheme.typography.titleMedium)
+                    if (state.pendingOperationType == SharingOperationType.JOIN) {
+                        Text(stringResource(R.string.invite_reopen_to_retry))
+                        return@Column
+                    }
                     if (state.pending) Text(stringResource(R.string.sharing_pending))
                     Text(stringResource(R.string.sharing_consent_description))
                     PolicyLinks(::openPolicy)
@@ -78,6 +93,48 @@ internal fun SharingScreen(state: MainViewModel.SharingUiState, onStart: suspend
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun InviteContent(
+    state: MainViewModel.InviteUiState,
+    onAccept: suspend () -> Result<Unit>,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    Text(stringResource(R.string.sharing_invitation), style = MaterialTheme.typography.titleMedium)
+    when {
+        state.loading -> CircularProgressIndicator(modifier = Modifier.testTag("invite_loading"))
+        state.error != null -> {
+            val message = when (state.error) {
+                MainViewModel.InviteError.UNAVAILABLE -> R.string.invite_unavailable
+                MainViewModel.InviteError.WORKSPACE_FULL -> R.string.invite_workspace_full
+                MainViewModel.InviteError.FAILED -> R.string.invite_failed
+            }
+            Text(stringResource(message), color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("invite_error").semantics { liveRegion = LiveRegionMode.Polite })
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+        state.preview != null -> {
+            Text(stringResource(R.string.invite_label, state.preview.label), modifier = Modifier.testTag("invite_label"))
+            Text(stringResource(
+                R.string.invite_expires_at,
+                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(state.preview.expiresAt)),
+            ))
+            Text(stringResource(R.string.invite_replaces_local_data))
+            if (!state.preview.canAccept) {
+                Text(stringResource(R.string.invite_workspace_full), color = MaterialTheme.colorScheme.error)
+            }
+            Button(
+                onClick = { scope.launch { onAccept() } },
+                enabled = state.preview.canAccept && !state.joining,
+                modifier = Modifier.testTag("invite_accept"),
+            ) {
+                if (state.joining) CircularProgressIndicator() else Text(stringResource(R.string.invite_accept))
+            }
+            TextButton(onClick = onDismiss, enabled = !state.joining) { Text(stringResource(R.string.cancel)) }
         }
     }
 }

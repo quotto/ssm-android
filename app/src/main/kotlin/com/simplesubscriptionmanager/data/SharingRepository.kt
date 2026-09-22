@@ -11,7 +11,8 @@ private const val UPLOAD_CHUNK_SIZE = 100
 class SharingRepository(
     private val database: AppDatabase,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
-) : com.simplesubscriptionmanager.sync.SharingSyncStore, com.simplesubscriptionmanager.sync.SharingStartStore {
+) : com.simplesubscriptionmanager.sync.SharingSyncStore, com.simplesubscriptionmanager.sync.SharingStartStore,
+    com.simplesubscriptionmanager.sync.SharingJoinStore {
     private val subscriptionDao = database.subscriptionDao()
     private val categoryDao = database.categoryDao()
     private val sharingDao = database.sharingDao()
@@ -19,6 +20,32 @@ class SharingRepository(
     override suspend fun currentState(): SharingStateEntity? = sharingDao.getState()
 
     override suspend fun pendingOperation(): SharingOperationEntity? = sharingDao.getOperation()
+
+    override suspend fun pendingJoinOperation(): SharingOperationEntity? = sharingDao.getOperation()
+
+    override suspend fun beginJoin(): Result<SharingOperationEntity> = runCatching {
+        database.withTransaction {
+            check(sharingDao.getState() == null) { "すでに共有中です" }
+            check(sharingDao.getOperation() == null) { "別の共有操作が進行中です" }
+            sharingDao.upsertOperation(
+                SharingOperationEntity(
+                    operation_type = SharingOperationType.JOIN.name,
+                    item_mutation_id = idGenerator(),
+                    created_at = System.currentTimeMillis(),
+                ),
+            )
+        }
+        sharingDao.getOperation() ?: error("参加操作を保存できませんでした")
+    }
+
+    override suspend fun clearJoin(): Result<Unit> = runCatching {
+        database.withTransaction {
+            check(sharingDao.getState() == null) { "すでに共有中です" }
+            val operation = sharingDao.getOperation() ?: return@withTransaction
+            check(operation.operation_type == SharingOperationType.JOIN.name) { "参加操作ではありません" }
+            sharingDao.deleteOperation()
+        }
+    }
 
     override suspend fun uploadChunks(): List<SharingUploadChunkEntity> = sharingDao.getUploadChunks()
 

@@ -117,6 +117,10 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 
 未共有状態でApp Linkを受け取った場合は、通常の説明より招待プレビューを優先する。参加者ラベル、有効期限、ローカルデータが置換される旨を表示し、「共有に参加」を明示操作とする。
 
+招待確認・参加時の`WORKSPACE_FULL`は満員として表示する。現行APIが期限切れ・使用済み・無効を共通の`INVITATION_UNAVAILABLE`で返す間は、判別不能な理由を推測せず「この招待は利用できません」と表示する。acceptで同エラーを受けた場合は、応答喪失後に招待が消費済みとなった可能性があるためworkspaceを照会し、MEMBER snapshotを取得できれば参加を完了する。`NOT_FOUND`で未所属を確認できた場合だけJOIN回復情報を破棄し、通信失敗時は維持する。理由別表示はServer API契約で識別可能になった後に行う。
+
+App LinksのhostnameはGradle property `sharingLinkBaseUrl` または環境変数 `SHARING_LINK_BASE_URL` でビルド時に注入する。HTTPS originのみを受け付け、API hostnameとは分離する。manifestは注入されたhostnameの`/invite/*`だけを`autoVerify`対象とし、アプリ側はquery・fragment・userinfo・追加path・不正tokenを拒否する。Android API 31以上の`DomainVerificationManager`でhostnameが`DOMAIN_STATE_VERIFIED`、かつリンク処理が許可されている場合だけ招待tokenを受け取る。実際のverified状態と署名fingerprintの一致はServer #64と配布環境で検証する。[Android公式（2026-09-22確認）](https://developer.android.com/reference/android/content/pm/verify/domain/DomainVerificationUserState)。
+
 ### 7.3 共有開始
 
 共有開始確認は、送信対象、全員が編集可能であること、匿名UID喪失時の回復不能、保持・削除、D1バックアップに最大7日残存し得ることをスクロール可能な本文で示す。利用規約とプライバシーポリシーはビルド時注入URLへ遷移する。`sharing-consent-v1`への同意チェック後だけ開始できる。同意日時は端末時刻で保存する。

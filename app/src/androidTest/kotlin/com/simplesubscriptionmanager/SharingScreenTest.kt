@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.simplesubscriptionmanager.data.SharingRole
+import com.simplesubscriptionmanager.network.SharingInvitationPreview
 import com.simplesubscriptionmanager.ui.MainViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -28,7 +29,7 @@ class SharingScreenTest {
         var calls = 0
         compose.setContent {
             SubscriptionManagerTheme {
-                SharingScreen(state) {
+                SharingScreen(state, onStart = {
                     calls++
                     if (calls == 1) {
                         state = state.copy(errorKind = MainViewModel.SharingStartError.API_FAILED)
@@ -37,7 +38,7 @@ class SharingScreenTest {
                         state = state.copy(role = SharingRole.OWNER, errorKind = null)
                         Result.success(Unit)
                     }
-                }
+                })
             }
         }
 
@@ -48,5 +49,28 @@ class SharingScreenTest {
         compose.onNodeWithTag("sharing_start_button").performClick()
         compose.onNodeWithText("共有中（オーナー）").assertIsDisplayed()
         assertEquals(2, calls)
+    }
+
+    @Test
+    fun invitationExplainsReplacementAndRequiresExplicitJoin() {
+        var calls = 0
+        compose.setContent {
+            SubscriptionManagerTheme {
+                SharingScreen(
+                    state = MainViewModel.SharingUiState(),
+                    inviteToken = "a".repeat(43),
+                    invite = MainViewModel.InviteUiState(
+                        preview = SharingInvitationPreview("家族", 1_786_838_400_000, true),
+                    ),
+                    onAcceptInvite = { calls++; Result.success(Unit) },
+                )
+            }
+        }
+
+        compose.onNodeWithText("参加者名: 家族").assertIsDisplayed()
+        compose.onNodeWithText("参加すると、この端末のサブスクリプションとカテゴリは共有データに置き換わります。現在の端末データは元に戻せません。").assertIsDisplayed()
+        assertEquals(0, calls)
+        compose.onNodeWithTag("invite_accept").performClick()
+        assertEquals(1, calls)
     }
 }

@@ -20,6 +20,7 @@ env:
   STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
   SHARING_TERMS_URL: ${{ vars.SHARING_TERMS_URL }}
   SHARING_PRIVACY_URL: ${{ vars.SHARING_PRIVACY_URL }}
+  SHARING_LINK_BASE_URL: ${{ vars.SHARING_LINK_BASE_URL }}
   FIREBASE_APP_ID_PRODUCTION: ${{ vars.FIREBASE_APP_ID_PRODUCTION }}
 
 jobs:
@@ -38,6 +39,7 @@ jobs:
           test -n "$PRODUCTION_API_BASE_URL"
           test -n "$SHARING_TERMS_URL"
           test -n "$SHARING_PRIVACY_URL"
+          test -n "$SHARING_LINK_BASE_URL"
           test -n "${STAGING_API_BASE_URL:-https://ssm-stg.wackwack.net}"
           test -n "$FIREBASE_APP_ID_PRODUCTION"
           [[ "$FIREBASE_APP_ID_PRODUCTION" =~ ^1:[0-9]+:android:[a-f0-9]+$ ]]
@@ -67,6 +69,11 @@ jobs:
               parsed = urlparse(value)
               if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
                   raise SystemExit(f"invalid {name}")
+          link = urlparse(os.environ["SHARING_LINK_BASE_URL"])
+          if link.scheme != "https" or not link.hostname or link.path not in ("", "/") or link.query or link.fragment or link.port is not None:
+              raise SystemExit("invalid SHARING_LINK_BASE_URL")
+          if link.hostname in (urlparse(production).hostname, urlparse(staging).hostname) or link.hostname.endswith((".invalid", ".test")):
+              raise SystemExit("sharing link hostname must be separate and real")
           PY
 
   production-quality-gate:

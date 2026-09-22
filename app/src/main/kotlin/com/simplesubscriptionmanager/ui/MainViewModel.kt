@@ -19,10 +19,13 @@ import com.simplesubscriptionmanager.domain.summarizeCategories
 import com.simplesubscriptionmanager.sync.PresetSyncRunner
 import com.simplesubscriptionmanager.sync.SharingCoordinator
 import com.simplesubscriptionmanager.sync.SharingStartCoordinator
+import com.simplesubscriptionmanager.sync.SharingJoinCoordinator
 import com.simplesubscriptionmanager.sync.SharingConsent
 import com.simplesubscriptionmanager.data.SharingRepository
 import com.simplesubscriptionmanager.data.SharingRole
+import com.simplesubscriptionmanager.data.SharingOperationType
 import com.simplesubscriptionmanager.network.SharingApiException
+import com.simplesubscriptionmanager.network.SharingInvitationPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -62,9 +65,66 @@ class MainViewModel(
     private val sharingCoordinator: SharingCoordinator? = null,
     private val sharingStartCoordinator: SharingStartCoordinator? = null,
     private val sharingRepository: SharingRepository? = null,
+    private val sharingJoinCoordinator: SharingJoinCoordinator? = null,
 ) : ViewModel() {
+    private val _inviteToken = MutableStateFlow<String?>(null)
+    val inviteToken: StateFlow<String?> = _inviteToken
+
+    enum class InviteError { UNAVAILABLE, WORKSPACE_FULL, FAILED }
+    data class InviteUiState(
+        val loading: Boolean = false,
+        val preview: SharingInvitationPreview? = null,
+        val joining: Boolean = false,
+        val error: InviteError? = null,
+    )
+    private val _inviteUiState = MutableStateFlow(InviteUiState())
+    val inviteUiState: StateFlow<InviteUiState> = _inviteUiState
+
+    fun receiveInviteToken(token: String) {
+        if (_inviteUiState.value.joining) return
+        _inviteToken.value = token
+        _inviteUiState.value = InviteUiState(loading = true)
+        viewModelScope.launch {
+            val result = sharingJoinCoordinator?.preview(token)
+                ?: Result.failure(IllegalStateException("招待を確認できません"))
+            if (_inviteToken.value == token) {
+                _inviteUiState.value = InviteUiState(
+                    preview = result.getOrNull(),
+                    error = result.exceptionOrNull()?.let(::inviteError),
+                )
+            }
+        }
+    }
+
+    fun clearInviteToken() {
+        _inviteToken.value = null
+        _inviteUiState.value = InviteUiState()
+    }
+
+    suspend fun acceptInvitation(): Result<Unit> {
+        val token = _inviteToken.value ?: return Result.failure(IllegalStateException("招待がありません"))
+        val coordinator = sharingJoinCoordinator ?: return Result.failure(IllegalStateException("招待へ参加できません"))
+        _inviteUiState.value = _inviteUiState.value.copy(joining = true, error = null)
+        val result = coordinator.join(token)
+        refreshSharingStatus()
+        if (result.isSuccess) clearInviteToken()
+        else _inviteUiState.value = _inviteUiState.value.copy(
+            joining = false,
+            error = inviteError(requireNotNull(result.exceptionOrNull())),
+        )
+        return result
+    }
+
+    private fun inviteError(error: Throwable): InviteError = when {
+        error is SharingApiException && error.errorCode == "WORKSPACE_FULL" -> InviteError.WORKSPACE_FULL
+        error is SharingApiException && error.errorCode == "INVITATION_UNAVAILABLE" -> InviteError.UNAVAILABLE
+        else -> InviteError.FAILED
+    }
+
     enum class SharingStartError { EXPIRED, API_FAILED }
-    data class SharingUiState(val role: SharingRole? = null, val pending: Boolean = false, val busy: Boolean = false, val error: String? = null, val errorKind: SharingStartError? = null)
+    data class SharingUiState(val role: SharingRole? = null, val pendingOperationType: SharingOperationType? = null, val busy: Boolean = false, val error: String? = null, val errorKind: SharingStartError? = null) {
+        val pending: Boolean get() = pendingOperationType != null
+    }
     private val _sharingUiState = MutableStateFlow(SharingUiState())
     val sharingUiState: StateFlow<SharingUiState> = _sharingUiState
     private val presetSyncError = MutableStateFlow(false)
@@ -130,7 +190,9 @@ class MainViewModel(
         }
         viewModelScope.launch {
             refreshSharingStatus()
-            if (_sharingUiState.value.pending) {
+            sharingJoinCoordinator?.recover()
+            refreshSharingStatus()
+            if (_sharingUiState.value.pendingOperationType == SharingOperationType.START_UPLOAD) {
                 preferencesRepository.latestSharingConsent()?.let { consent ->
                     sharingStartCoordinator?.start(consent)
                     refreshSharingStatus()
@@ -173,10 +235,11 @@ class MainViewModel(
     private suspend fun refreshSharingStatus() {
         val repository = sharingRepository ?: return
         val state = repository.currentState()
-        val pending = repository.pendingOperation() != null
+        val pending = repository.pendingOperation()?.operation_type
+            ?.let { runCatching { SharingOperationType.valueOf(it) }.getOrNull() }
         _sharingUiState.value = _sharingUiState.value.copy(
             role = state?.role?.let { runCatching { SharingRole.valueOf(it) }.getOrNull() },
-            pending = pending,
+            pendingOperationType = pending,
         )
     }
 
@@ -273,6 +336,7 @@ class MainViewModel(
             sharingCoordinator: SharingCoordinator? = null,
             sharingStartCoordinator: SharingStartCoordinator? = null,
             sharingRepository: SharingRepository? = null,
+            sharingJoinCoordinator: SharingJoinCoordinator? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = MainViewModel(
@@ -284,6 +348,7 @@ class MainViewModel(
                 sharingCoordinator,
                 sharingStartCoordinator,
                 sharingRepository,
+                sharingJoinCoordinator,
             ) as T
         }
     }

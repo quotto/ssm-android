@@ -176,6 +176,30 @@ class SharingPersistenceIntegrationTest {
     }
 
     @Test
+    fun joinRecoveryPersistsMutationWithoutTokenAndSnapshotApplyClearsOperation() = runBlocking {
+        val repository = SharingRepository(database) { "11111111-1111-4111-8111-111111111111" }
+        val operation = repository.beginJoin().getOrThrow()
+        assertEquals(SharingOperationType.JOIN.name, operation.operation_type)
+        assertEquals("11111111-1111-4111-8111-111111111111", operation.item_mutation_id)
+        assertNull(operation.request_body)
+
+        val snapshot = SharingWorkspaceSnapshot(
+            id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            revision = 1,
+            role = SharingRole.MEMBER,
+            members = listOf(
+                SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER, "所有者"),
+                SharingMemberSnapshot("cccccccc-cccc-4ccc-8ccc-cccccccccccc", SharingRole.MEMBER, "家族"),
+            ),
+            categories = emptyList(),
+            subscriptions = emptyList(),
+        )
+        assertTrue(repository.applySnapshot(snapshot, completedOperation = true).isSuccess)
+        assertNull(repository.pendingJoinOperation())
+        assertEquals(SharingRole.MEMBER.name, repository.currentState()?.role)
+    }
+
+    @Test
     fun localRepositoriesEnforceLimitsAndAllowAddAfterDelete() = runBlocking {
         val categoryDao = database.categoryDao()
         val existingCategories = categoryDao.findAllEntities()

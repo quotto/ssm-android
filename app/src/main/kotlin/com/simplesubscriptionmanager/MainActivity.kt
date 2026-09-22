@@ -1,6 +1,9 @@
 package com.simplesubscriptionmanager
 
 import android.os.Bundle
+import android.content.Intent
+import android.content.pm.verify.domain.DomainVerificationManager
+import android.content.pm.verify.domain.DomainVerificationUserState
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -136,6 +139,9 @@ import com.simplesubscriptionmanager.sync.PresetSynchronizer
 import com.simplesubscriptionmanager.sync.SharingCoordinator
 import com.simplesubscriptionmanager.sync.SharingStartCoordinator
 import com.simplesubscriptionmanager.network.SharingUploadClient
+import com.simplesubscriptionmanager.network.SharingInviteLink
+import com.simplesubscriptionmanager.network.SharingInvitationApiClient
+import com.simplesubscriptionmanager.sync.SharingJoinCoordinator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -171,6 +177,7 @@ class MainActivity : ComponentActivity() {
         val presetRepository = PresetRepository(database)
         val sharingRepository = SharingRepository(database)
         val sharingApi = SharingApiClient(tokenProvider = FirebaseAnonymousAuthProvider())
+        val invitationApi = SharingInvitationApiClient(sharingApi)
         val synchronizer = PresetSynchronizer(
             api = PresetApiClient(tokenProvider = FirebaseAnonymousAuthProvider()),
             snapshotStore = presetRepository,
@@ -194,6 +201,7 @@ class MainActivity : ComponentActivity() {
                 snapshotApi = sharingApi,
             ),
             sharingRepository = sharingRepository,
+            sharingJoinCoordinator = SharingJoinCoordinator(invitationApi, sharingApi, sharingRepository),
         )
     }
 
@@ -201,6 +209,27 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { SubscriptionManagerTheme { SubscriptionManagerApp(viewModel) } }
+        receiveInviteIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveInviteIntent(intent)
+        setIntent(intent)
+    }
+
+    private fun receiveInviteIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val rawUrl = intent.dataString
+        intent.data = null
+        val verification = runCatching {
+            getSystemService(DomainVerificationManager::class.java)
+                ?.getDomainVerificationUserState(packageName)
+        }.getOrNull() ?: return
+        if (!verification.isLinkHandlingAllowed ||
+            verification.hostToStateMap[BuildConfig.SHARING_LINK_HOST] != DomainVerificationUserState.DOMAIN_STATE_VERIFIED
+        ) return
+        SharingInviteLink.tokenFrom(rawUrl, BuildConfig.SHARING_LINK_HOST)?.let(viewModel::receiveInviteToken)
     }
 
     override fun onStart() {
@@ -258,6 +287,8 @@ fun SubscriptionManagerApp(
     val navController = rememberNavController()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val sharingState by viewModel.sharingUiState.collectAsStateWithLifecycle()
+    val inviteToken by viewModel.inviteToken.collectAsStateWithLifecycle()
+    val inviteState by viewModel.inviteUiState.collectAsStateWithLifecycle()
     var presetSelection by remember { mutableStateOf<PresetSelection?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -291,6 +322,11 @@ fun SubscriptionManagerApp(
     LaunchedEffect(current) {
         if (current == Destinations.LIST || current == Destinations.CATEGORY) {
             viewModel.onListReloaded()
+        }
+    }
+    LaunchedEffect(inviteToken) {
+        if (inviteToken != null && current != Destinations.SHARING) {
+            navController.navigate(Destinations.SHARING) { launchSingleTop = true }
         }
     }
     val showBottomBar = current == Destinations.SUMMARY || current == Destinations.LIST ||
@@ -468,7 +504,8 @@ fun SubscriptionManagerApp(
                 }
             }
             composable(Destinations.SHARING) {
-                SharingScreen(sharingState, viewModel::startSharing)
+                SharingScreen(sharingState, inviteToken, inviteState, viewModel::startSharing,
+                    viewModel::acceptInvitation, viewModel::clearInviteToken)
             }
             composable(Destinations.CATEGORY) {
                 CategoryManagementScreen(

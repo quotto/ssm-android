@@ -12,6 +12,15 @@
     <string name="sharing_start_failed">共有開始に失敗しました。通信状態を確認して再試行してください</string>
     <string name="terms_of_use">利用規約</string>
     <string name="privacy_policy">プライバシーポリシー</string>
+    <string name="sharing_invitation">共有への招待</string>
+    <string name="invite_unavailable">この招待は利用できません</string>
+    <string name="invite_label">参加者名: %1$s</string>
+    <string name="invite_replaces_local_data">参加すると、この端末のサブスクリプションとカテゴリは共有データに置き換わります。現在の端末データは元に戻せません。</string>
+    <string name="invite_workspace_full">参加人数が上限に達しています</string>
+    <string name="invite_accept">共有に参加</string>
+    <string name="invite_expires_at">有効期限: %1$s</string>
+    <string name="invite_failed">招待を確認できません。通信が使える状態で再度お試しください</string>
+    <string name="invite_reopen_to_retry">参加処理を完了できませんでした。通信が使える状態で招待URLをもう一度開いてください。</string>
     <string name="app_name">サブスクリプション管理</string>
     <string name="tab_summary">サマリー</string>
     <string name="tab_list">一覧</string>
