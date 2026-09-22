@@ -147,6 +147,11 @@ private sealed interface Action {
 private class SequenceCategoryDao(private val actions: List<Action>) : CategoryDao {
     private val attempts = AtomicInteger(0)
 
+    override suspend fun count(): Int = 0
+    override suspend fun findAllEntities(): List<CategoryEntity> = emptyList()
+    override suspend fun deleteAll() = Unit
+    override suspend fun insertAll(categories: List<CategoryEntity>) = Unit
+
     override fun observeAll(): Flow<List<CategoryEntity>> = flow {
         when (val action = actions.getOrElse(attempts.getAndIncrement()) { actions.last() }) {
             is Action.Emit -> emit(action.rows)

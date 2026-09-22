@@ -20,7 +20,7 @@ class CategoryRepository(
         val validated = validateCategory(category).getOrElse { return Result.failure(it) }
             .copy(id = idGenerator())
         return mapDuplicateFailure(runCatching {
-            dao.insert(validated.toEntity())
+            dao.insertIfBelowLimit(validated.toEntity())
             validated
         })
     }

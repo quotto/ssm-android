@@ -126,6 +126,11 @@ class MainViewModelSyncTest {
     }
 
     private open class EmptySubscriptionDao : SubscriptionDao {
+        override suspend fun count(): Int = 0
+        override suspend fun countCategories(): Int = 0
+        override suspend fun findAllEntities(): List<SubscriptionEntity> = emptyList()
+        override suspend fun deleteAll() = Unit
+        override suspend fun insertAll(subscriptions: List<SubscriptionEntity>) = Unit
         override fun observeAll(): Flow<List<SubscriptionWithCategory>> = flowOf(emptyList())
         override suspend fun findById(id: String): SubscriptionEntity? = null
         override suspend fun findCategoryByName(name: String): CategoryEntity? = null

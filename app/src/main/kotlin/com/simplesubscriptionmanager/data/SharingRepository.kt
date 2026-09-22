@@ -1,0 +1,196 @@
+package com.simplesubscriptionmanager.data
+
+import androidx.room.withTransaction
+import com.simplesubscriptionmanager.domain.BillingCycle
+import com.simplesubscriptionmanager.domain.Currency
+import com.simplesubscriptionmanager.domain.Status
+import java.util.UUID
+
+private const val UPLOAD_CHUNK_SIZE = 100
+
+class SharingRepository(
+    private val database: AppDatabase,
+    private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+) {
+    private val subscriptionDao = database.subscriptionDao()
+    private val categoryDao = database.categoryDao()
+    private val sharingDao = database.sharingDao()
+
+    suspend fun currentState(): SharingStateEntity? = sharingDao.getState()
+
+    suspend fun pendingOperation(): SharingOperationEntity? = sharingDao.getOperation()
+
+    suspend fun uploadChunks(): List<SharingUploadChunkEntity> = sharingDao.getUploadChunks()
+
+    /**
+     * Roomのトランザクション境界をRepositoryに集約し、完全検証済みsnapshotだけを置換する。
+     */
+    suspend fun applySnapshot(
+        snapshot: SharingWorkspaceSnapshot,
+        completedOperation: Boolean = false,
+    ): Result<Unit> {
+        SharingSnapshotValidator.validate(snapshot).getOrElse { return Result.failure(it) }
+        return runCatching {
+            database.withTransaction {
+                subscriptionDao.deleteAll()
+                categoryDao.deleteAll()
+                categoryDao.insertAll(snapshot.categories.map { category ->
+                    CategoryEntity(
+                        id = category.id,
+                        name = category.name,
+                        color = category.color,
+                        server_revision = category.revision,
+                        created_at = category.createdAt,
+                        updated_at = category.updatedAt,
+                    )
+                })
+                subscriptionDao.insertAll(snapshot.subscriptions.map { subscription ->
+                    SubscriptionEntity(
+                        id = subscription.id,
+                        service_name = subscription.serviceName,
+                        billing_cycle = subscription.billingCycle.name,
+                        amount = subscription.amount,
+                        currency = subscription.currency.name,
+                        category_id = subscription.categoryId,
+                        status = subscription.status.name,
+                        created_at = subscription.createdAt,
+                        updated_at = subscription.updatedAt,
+                        server_revision = subscription.revision,
+                    )
+                })
+                sharingDao.deleteMembers()
+                sharingDao.insertMembers(snapshot.members.map { member ->
+                    SharingMemberEntity(member.membershipId, member.role.name, member.label)
+                })
+                sharingDao.upsertState(
+                    SharingStateEntity(
+                        workspace_id = snapshot.id,
+                        role = snapshot.role.name,
+                        workspace_revision = snapshot.revision,
+                        lifecycle_state = when (snapshot.role) {
+                            SharingRole.OWNER -> SharingLifecycleState.SHARED_OWNER.name
+                            SharingRole.MEMBER -> SharingLifecycleState.SHARED_MEMBER.name
+                        },
+                        last_sync_succeeded_at = System.currentTimeMillis(),
+                    ),
+                )
+                if (completedOperation) sharingDao.clearOperationAndUploads()
+            }
+        }
+    }
+
+    /** 現在のローカルデータを不変upload表へ複製し、再送に必要な状態を同時保存する。 */
+    suspend fun beginStartUpload(
+        createMutationId: String = idGenerator(),
+        now: Long = System.currentTimeMillis(),
+    ): Result<SharingOperationEntity> {
+        return runCatching {
+            database.withTransaction {
+                check(sharingDao.getOperation() == null) { "別の共有操作が進行中です" }
+                val categories = categoryDao.findAllEntities()
+                val subscriptions = subscriptionDao.findAllEntities()
+                SharingLimits.validateCounts(subscriptions.size, categories.size).getOrThrow()
+                val snapshot = SharingWorkspaceSnapshot(
+                    id = "00000000-0000-4000-8000-000000000000",
+                    revision = 1,
+                    role = SharingRole.OWNER,
+                    members = listOf(
+                        SharingMemberSnapshot(
+                            membershipId = "00000000-0000-4000-8000-000000000001",
+                            role = SharingRole.OWNER,
+                        ),
+                    ),
+                    categories = categories.map { it.toSharingSnapshot() },
+                    subscriptions = subscriptions.map { it.toSharingSnapshot() },
+                )
+                SharingSnapshotValidator.validateUploadItems(snapshot.categories, snapshot.subscriptions).getOrThrow()
+                val categoryChunks = categories.chunked(UPLOAD_CHUNK_SIZE)
+                val subscriptionChunks = subscriptions.chunked(UPLOAD_CHUNK_SIZE)
+                sharingDao.insertUploadCategories(categories.map {
+                    SharingUploadCategoryEntity(
+                        it.id,
+                        it.name,
+                        it.color,
+                        it.server_revision,
+                        it.created_at ?: 0,
+                        it.updated_at ?: 0,
+                    )
+                })
+                sharingDao.insertUploadSubscriptions(subscriptions.map {
+                    SharingUploadSubscriptionEntity(
+                        it.id,
+                        it.service_name,
+                        it.billing_cycle,
+                        it.amount,
+                        it.currency,
+                        it.category_id,
+                        it.status,
+                        it.created_at,
+                        it.updated_at,
+                        it.server_revision,
+                    )
+                })
+                val chunks = buildList {
+                    categoryChunks.indices.forEach { index ->
+                        add(SharingUploadChunkEntity(SharingUploadKind.CATEGORY.name, index, idGenerator(), SharingUploadChunkState.PENDING.name))
+                    }
+                    subscriptionChunks.indices.forEach { index ->
+                        add(SharingUploadChunkEntity(SharingUploadKind.SUBSCRIPTION.name, index, idGenerator(), SharingUploadChunkState.PENDING.name))
+                    }
+                }
+                sharingDao.insertUploadChunks(chunks)
+                SharingOperationEntity(
+                    operation_type = SharingOperationType.START_UPLOAD.name,
+                    create_mutation_id = createMutationId,
+                    upload_id = null,
+                    expires_at = null,
+                    checksum = snapshot.canonicalChecksum(),
+                    category_chunk_count = categoryChunks.size,
+                    subscription_chunk_count = subscriptionChunks.size,
+                    created_at = now,
+                ).also { sharingDao.upsertOperation(it) }
+            }
+            sharingDao.getOperation() ?: error("共有開始操作を保存できませんでした")
+        }
+    }
+
+    suspend fun recordStartUploadResponse(
+        workspaceId: String,
+        uploadId: String,
+        expiresAt: Long,
+    ): Result<Unit> = runCatching {
+        SharingSnapshotValidator.requireUuid(workspaceId, "workspace ID")
+        SharingSnapshotValidator.requireUuid(uploadId, "upload ID")
+        SharingSnapshotValidator.requireEpochMillis(expiresAt, "expiresAt")
+        database.withTransaction {
+            val operation = sharingDao.getOperation()
+                ?: error("共有開始操作がありません")
+            check(operation.operation_type == SharingOperationType.START_UPLOAD.name) { "共有開始操作ではありません" }
+            check(sharingDao.updateStartUploadResponse(workspaceId, uploadId, expiresAt) == 1) {
+                "共有開始操作を更新できませんでした"
+            }
+        }
+    }
+}
+
+private fun CategoryEntity.toSharingSnapshot() = SharingCategorySnapshot(
+    id = id,
+    name = name,
+    color = color,
+    revision = server_revision ?: 1,
+    createdAt = created_at ?: 0,
+    updatedAt = updated_at ?: 0,
+)
+
+private fun SubscriptionEntity.toSharingSnapshot() = SharingSubscriptionSnapshot(
+    id = id,
+    serviceName = service_name,
+    billingCycle = BillingCycle.valueOf(billing_cycle),
+    amount = amount,
+    currency = Currency.valueOf(currency),
+    categoryId = category_id,
+    status = Status.valueOf(status),
+    revision = server_revision ?: 1,
+    createdAt = created_at,
+    updatedAt = updated_at,
+)

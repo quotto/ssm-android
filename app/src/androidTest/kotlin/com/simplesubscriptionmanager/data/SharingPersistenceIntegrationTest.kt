@@ -1,0 +1,245 @@
+package com.simplesubscriptionmanager.data
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.simplesubscriptionmanager.domain.BillingCycle
+import com.simplesubscriptionmanager.domain.Category
+import com.simplesubscriptionmanager.domain.Currency
+import com.simplesubscriptionmanager.domain.Status
+import com.simplesubscriptionmanager.domain.Subscription
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class SharingPersistenceIntegrationTest {
+    private lateinit var database: AppDatabase
+
+    @Before
+    fun setUp() {
+        database = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext<Context>(),
+            AppDatabase::class.java,
+        ).addCallback(AppDatabase.initialDataCallback).allowMainThreadQueries().build()
+    }
+
+    @After
+    fun tearDown() = database.close()
+
+    @Test
+    fun snapshotApplyIsAtomicAndRollbackKeepsPreviousData() = runBlocking {
+        assertTrue(SubscriptionRepository(database).add(
+            Subscription("旧登録", BillingCycle.MONTHLY, 100, Currency.JPY),
+        ).isSuccess)
+        val categoryId = database.categoryDao().findByName("動画配信")!!.id
+        val repository = SharingRepository(database)
+        val good = SharingWorkspaceSnapshot(
+            id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            revision = 2,
+            role = SharingRole.OWNER,
+            members = listOf(SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER, "オーナー")),
+            categories = listOf(SharingCategorySnapshot(categoryId, "動画配信", "#EF5350", createdAt = 1_000, updatedAt = 2_000)),
+            subscriptions = listOf(
+                SharingSubscriptionSnapshot(
+                    id = "22222222-2222-4222-8222-222222222222",
+                    serviceName = "共有登録",
+                    billingCycle = BillingCycle.MONTHLY,
+                    amount = 980,
+                    currency = Currency.JPY,
+                    categoryId = categoryId,
+                    status = Status.ACTIVE,
+                    createdAt = 1_000,
+                    updatedAt = 2_000,
+                ),
+            ),
+        )
+        assertTrue(repository.applySnapshot(good).isSuccess)
+        assertEquals("共有登録", database.subscriptionDao().findAllEntities().single().service_name)
+        assertEquals("オーナー", database.sharingDao().getMembers().single().label)
+
+        val invalid = good.copy(
+            subscriptions = listOf(good.subscriptions.single().copy(categoryId = "33333333-3333-4333-8333-333333333333")),
+        )
+        assertTrue(repository.applySnapshot(invalid).isFailure)
+        assertEquals("共有登録", database.subscriptionDao().findAllEntities().single().service_name)
+        assertEquals(1L, database.subscriptionDao().findAllEntities().single().server_revision)
+    }
+
+    @Test
+    fun validSnapshotWriteFailureRollsBackAllTablesAndPendingOperation() = runBlocking {
+        val oldCategory = database.categoryDao().findByName("動画配信")!!
+        assertTrue(SubscriptionRepository(database).add(
+            Subscription("旧登録", BillingCycle.MONTHLY, 100, Currency.JPY, categoryId = oldCategory.id),
+        ).isSuccess)
+        database.sharingDao().upsertState(
+            SharingStateEntity(
+                workspace_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                role = SharingRole.OWNER.name,
+                workspace_revision = 4,
+                lifecycle_state = SharingLifecycleState.SHARED_OWNER.name,
+            ),
+        )
+        database.sharingDao().upsertOperation(
+            SharingOperationEntity(
+                operation_type = SharingOperationType.JOIN.name,
+                created_at = 1,
+            ),
+        )
+        database.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_snapshot_category BEFORE INSERT ON categories WHEN NEW.name = '書込失敗' BEGIN SELECT RAISE(ABORT, 'forced rollback'); END",
+        )
+        val snapshot = SharingWorkspaceSnapshot(
+            id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            revision = 5,
+            role = SharingRole.MEMBER,
+            members = listOf(
+                SharingMemberSnapshot("cccccccc-cccc-4ccc-8ccc-cccccccccccc", SharingRole.OWNER, "オーナー"),
+                SharingMemberSnapshot("dddddddd-dddd-4ddd-8ddd-dddddddddddd", SharingRole.MEMBER, "参加者"),
+            ),
+            categories = listOf(
+                SharingCategorySnapshot(
+                    id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                    name = "書込失敗",
+                    color = "#42A5F5",
+                    createdAt = 10,
+                    updatedAt = 20,
+                ),
+            ),
+            subscriptions = listOf(
+                SharingSubscriptionSnapshot(
+                    id = "ffffffff-ffff-4fff-8fff-ffffffffffff",
+                    serviceName = "新登録",
+                    billingCycle = BillingCycle.MONTHLY,
+                    amount = 100,
+                    currency = Currency.JPY,
+                    categoryId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                    status = Status.ACTIVE,
+                    createdAt = 10,
+                    updatedAt = 20,
+                ),
+            ),
+        )
+        assertTrue(SharingRepository(database).applySnapshot(snapshot).isFailure)
+        assertEquals("旧登録", database.subscriptionDao().findAllEntities().single().service_name)
+        assertEquals("動画配信", database.categoryDao().findAllEntities().single { it.id == oldCategory.id }.name)
+        assertEquals(4L, database.sharingDao().getState()!!.workspace_revision)
+        assertEquals(SharingOperationType.JOIN.name, database.sharingDao().getOperation()!!.operation_type)
+    }
+
+    @Test
+    fun startUploadStoresFixedSnapshotAndChunkPlan() = runBlocking {
+        val category = CategoryRepository(database.categoryDao()).add(Category("共有", "#42A5F5")).getOrThrow()
+        assertTrue(SubscriptionRepository(database).addWithCategory(
+            Subscription("固定", BillingCycle.MONTHLY, 100, Currency.JPY, categoryId = category.id),
+            category,
+        ).isSuccess)
+        val repository = SharingRepository(database)
+        val operation = repository.beginStartUpload(
+            createMutationId = "11111111-1111-4111-8111-111111111111",
+        ).getOrThrow()
+        assertEquals(SharingOperationType.START_UPLOAD.name, operation.operation_type)
+        assertNull(operation.upload_id)
+        assertEquals(1, operation.category_chunk_count)
+        assertEquals(1, operation.subscription_chunk_count)
+        assertEquals(2, repository.uploadChunks().size)
+        assertNotNull(operation.checksum)
+        assertNull(repository.currentState())
+        assertTrue(
+            repository.recordStartUploadResponse(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                "22222222-2222-4222-8222-222222222222",
+                1_790_000_000_000,
+            ).isSuccess,
+        )
+        val updatedOperation = repository.pendingOperation()!!
+        assertEquals("22222222-2222-4222-8222-222222222222", updatedOperation.upload_id)
+        assertEquals(1_790_000_000_000, updatedOperation.expires_at)
+    }
+
+    @Test
+    fun localRepositoriesEnforceLimitsAndAllowAddAfterDelete() = runBlocking {
+        val categoryDao = database.categoryDao()
+        val existingCategories = categoryDao.findAllEntities()
+        categoryDao.insertAll((existingCategories.size until MAX_SHARED_CATEGORIES).map { index ->
+            CategoryEntity(UUID.randomUUID().toString(), "カテゴリ$index", "#42A5F5")
+        })
+        val categories = CategoryRepository(categoryDao)
+        assertTrue(categories.add(Category("上限超過", "#42A5F5")).isFailure)
+        val removableCategory = categoryDao.findByName("カテゴリ2")!!
+        assertEquals(1, categoryDao.delete(removableCategory))
+        assertTrue(categories.add(Category("上限内", "#42A5F5")).isSuccess)
+        val categoryLimitRepository = SubscriptionRepository(database)
+        assertTrue(categoryLimitRepository.add(
+            Subscription("カテゴリ上限確認", BillingCycle.MONTHLY, 0, Currency.JPY),
+        ).isSuccess)
+        val categoryLimitSubscription = database.subscriptionDao().findAllEntities().single { it.service_name == "カテゴリ上限確認" }
+            .toDomain().getOrThrow()
+        assertTrue(
+            SubscriptionRepository(database).updateWithCategory(
+                categoryLimitSubscription,
+                Category("更新時の新規カテゴリ", "#42A5F5"),
+            ).isFailure,
+        )
+
+        val subscriptionDao = database.subscriptionDao()
+        subscriptionDao.deleteAll()
+        subscriptionDao.insertAll((0 until MAX_SHARED_SUBSCRIPTIONS).map { index ->
+            SubscriptionEntity(
+                id = UUID.randomUUID().toString(),
+                service_name = "登録$index",
+                billing_cycle = BillingCycle.MONTHLY.name,
+                amount = 0,
+                currency = Currency.JPY.name,
+                category_id = null,
+                status = Status.ACTIVE.name,
+                created_at = index.toLong(),
+                updated_at = index.toLong(),
+            )
+        })
+        val subscriptions = SubscriptionRepository(database)
+        assertTrue(subscriptions.add(Subscription("上限超過", BillingCycle.MONTHLY, 0, Currency.JPY)).isFailure)
+        val removableSubscription = subscriptionDao.findAllEntities().first()
+        subscriptionDao.delete(removableSubscription)
+        assertTrue(subscriptions.add(Subscription("上限内", BillingCycle.MONTHLY, 0, Currency.JPY)).isSuccess)
+    }
+
+    @Test
+    fun concurrentSubscriptionAddsCannotExceedTheLimit() = runBlocking {
+        val subscriptionDao = database.subscriptionDao()
+        subscriptionDao.insertAll((0 until MAX_SHARED_SUBSCRIPTIONS - 1).map { index ->
+            SubscriptionEntity(
+                id = UUID.randomUUID().toString(),
+                service_name = "既存$index",
+                billing_cycle = BillingCycle.MONTHLY.name,
+                amount = 0,
+                currency = Currency.JPY.name,
+                category_id = null,
+                status = Status.ACTIVE.name,
+                created_at = index.toLong(),
+                updated_at = index.toLong(),
+            )
+        })
+        val repository = SubscriptionRepository(database)
+        val results = coroutineScope {
+            listOf(
+                async(Dispatchers.Default) { repository.add(Subscription("同時A", BillingCycle.MONTHLY, 0, Currency.JPY)) },
+                async(Dispatchers.Default) { repository.add(Subscription("同時B", BillingCycle.MONTHLY, 0, Currency.JPY)) },
+            ).map { it.await() }
+        }
+        assertEquals(1, results.count { it.isSuccess })
+        assertEquals(1, results.count { it.isFailure })
+        assertEquals(MAX_SHARED_SUBSCRIPTIONS, subscriptionDao.count())
+    }
+}

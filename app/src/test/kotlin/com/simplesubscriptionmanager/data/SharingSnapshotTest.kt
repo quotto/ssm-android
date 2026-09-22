@@ -1,0 +1,110 @@
+package com.simplesubscriptionmanager.data
+
+import com.simplesubscriptionmanager.domain.BillingCycle
+import com.simplesubscriptionmanager.domain.Currency
+import com.simplesubscriptionmanager.domain.Status
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SharingSnapshotTest {
+    private val category = SharingCategorySnapshot(
+        id = "11111111-1111-4111-8111-111111111111",
+        name = "動画",
+        color = "#EF5350",
+        createdAt = 1_000,
+        updatedAt = 2_000,
+    )
+
+    @Test
+    fun `valid snapshot passes validation and canonical checksum is stable`() {
+        val snapshot = SharingWorkspaceSnapshot(
+            id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            revision = 3,
+            role = SharingRole.OWNER,
+            members = listOf(
+                SharingMemberSnapshot(
+                    membershipId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                    role = SharingRole.OWNER,
+                    label = "オーナー",
+                ),
+            ),
+            categories = listOf(category),
+            subscriptions = listOf(
+                SharingSubscriptionSnapshot(
+                    id = "22222222-2222-4222-8222-222222222222",
+                    serviceName = "Example",
+                    billingCycle = BillingCycle.MONTHLY,
+                    amount = 980,
+                    currency = Currency.JPY,
+                    categoryId = category.id,
+                    status = Status.ACTIVE,
+                    createdAt = 1_000,
+                    updatedAt = 2_000,
+                ),
+            ),
+        )
+
+        val validation = SharingSnapshotValidator.validate(snapshot)
+        assertTrue(validation.exceptionOrNull()?.toString() ?: "valid snapshot was rejected", validation.isSuccess)
+        assertEquals(
+            "sha256:361e159640380c76ac07300d10178303e0197ca2a7fb19e90c3777c67ebe69a3",
+            snapshot.canonicalChecksum(),
+        )
+    }
+
+    @Test
+    fun `invalid snapshot is rejected as a whole`() {
+        val snapshot = SharingWorkspaceSnapshot(
+            id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            revision = 1,
+            role = SharingRole.OWNER,
+            members = listOf(
+                SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER, "オーナー"),
+            ),
+            categories = listOf(category, category.copy(name = "重複")),
+            subscriptions = emptyList(),
+        )
+
+        assertTrue(SharingSnapshotValidator.validate(snapshot).isFailure)
+    }
+
+    @Test
+    fun `snapshot limits are inclusive and reject the next item`() {
+        assertTrue(SharingLimits.validateCounts(1_000, 100).isSuccess)
+        assertTrue(SharingLimits.validateCounts(1_001, 100).isFailure)
+        assertTrue(SharingLimits.validateCounts(1_000, 101).isFailure)
+    }
+
+    @Test
+    fun `canonical JSON escapes an unpaired surrogate like JSON stringify`() {
+        val snapshot = SharingWorkspaceSnapshot(
+            id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            revision = 1,
+            role = SharingRole.OWNER,
+            members = listOf(SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER)),
+            categories = emptyList(),
+            subscriptions = listOf(
+                SharingSubscriptionSnapshot(
+                    id = "22222222-2222-4222-8222-222222222222",
+                    serviceName = "broken\uD800name",
+                    billingCycle = BillingCycle.MONTHLY,
+                    amount = 1,
+                    currency = Currency.JPY,
+                    createdAt = 1,
+                    updatedAt = 1,
+                ),
+            ),
+        )
+
+        assertTrue(snapshot.canonicalJson().contains("broken\\ud800name"))
+    }
+
+    @Test
+    fun `server identifiers revisions and epochs use OpenAPI boundaries`() {
+        assertTrue(runCatching { SharingSnapshotValidator.requireUuid("AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA", "id") }.isFailure)
+        assertTrue(runCatching { SharingSnapshotValidator.requireUuid("aaaaaaaa-aaaa-9aaa-8aaa-aaaaaaaaaaaa", "id") }.isFailure)
+        assertTrue(runCatching { SharingSnapshotValidator.requireRevision(MAX_SAFE_INTEGER + 1, "revision") }.isFailure)
+        assertTrue(runCatching { SharingSnapshotValidator.requireEpochMillis(0, "createdAt") }.isFailure)
+    }
+}
