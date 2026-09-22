@@ -134,6 +134,8 @@ import com.simplesubscriptionmanager.network.PresetApiClient
 import com.simplesubscriptionmanager.network.SharingApiClient
 import com.simplesubscriptionmanager.sync.PresetSynchronizer
 import com.simplesubscriptionmanager.sync.SharingCoordinator
+import com.simplesubscriptionmanager.sync.SharingStartCoordinator
+import com.simplesubscriptionmanager.network.SharingUploadClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -147,6 +149,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -167,6 +170,7 @@ class MainActivity : ComponentActivity() {
         val preferences = PreferencesRepository(applicationContext)
         val presetRepository = PresetRepository(database)
         val sharingRepository = SharingRepository(database)
+        val sharingApi = SharingApiClient(tokenProvider = FirebaseAnonymousAuthProvider())
         val synchronizer = PresetSynchronizer(
             api = PresetApiClient(tokenProvider = FirebaseAnonymousAuthProvider()),
             snapshotStore = presetRepository,
@@ -179,10 +183,17 @@ class MainActivity : ComponentActivity() {
             presetReader = presetRepository,
             categoryRepository = CategoryRepository(database.categoryDao()),
             sharingCoordinator = SharingCoordinator(
-                api = SharingApiClient(tokenProvider = FirebaseAnonymousAuthProvider()),
+                api = sharingApi,
                 store = sharingRepository,
                 networkAvailable = { isNetworkAvailable(applicationContext) },
             ),
+            sharingStartCoordinator = SharingStartCoordinator(
+                api = SharingUploadClient(sharingApi),
+                store = sharingRepository,
+                consentWriter = { consent -> preferences.recordSharingConsent(consent.version, consent.atEpochMillis) },
+                snapshotApi = sharingApi,
+            ),
+            sharingRepository = sharingRepository,
         )
     }
 
@@ -217,6 +228,7 @@ private object Destinations {
     const val EDIT_WITH_ID = "edit/{id}"
     const val PRESET_SEARCH = "preset_search"
     const val SETTINGS = "settings"
+    const val SHARING = "sharing"
     const val CATEGORY = "category"
     const val CATEGORY_NEW = "category/new"
     const val CATEGORY_NEW_FROM_EDIT = "category/new/from-edit"
@@ -245,6 +257,7 @@ fun SubscriptionManagerApp(
 ) {
     val navController = rememberNavController()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val sharingState by viewModel.sharingUiState.collectAsStateWithLifecycle()
     var presetSelection by remember { mutableStateOf<PresetSelection?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -281,12 +294,13 @@ fun SubscriptionManagerApp(
         }
     }
     val showBottomBar = current == Destinations.SUMMARY || current == Destinations.LIST ||
-        current == Destinations.SETTINGS || current == Destinations.CATEGORY ||
+        current == Destinations.SETTINGS || current == Destinations.CATEGORY || current == Destinations.SHARING ||
         current == Destinations.PRESET_SEARCH
     val tabs = listOf(
         Destinations.LIST to R.string.tab_list,
         Destinations.SUMMARY to R.string.tab_summary,
         Destinations.CATEGORY to R.string.tab_category,
+        Destinations.SHARING to R.string.sharing,
         Destinations.SETTINGS to R.string.settings,
     )
 
@@ -331,6 +345,7 @@ fun SubscriptionManagerApp(
                                         Destinations.LIST -> Icons.AutoMirrored.Filled.List
                                         Destinations.SUMMARY -> Icons.Default.Home
                                         Destinations.CATEGORY -> Icons.Default.Star
+                                        Destinations.SHARING -> Icons.Default.Share
                                         else -> Icons.Default.Settings
                                     },
                                     contentDescription = null,
@@ -451,6 +466,9 @@ fun SubscriptionManagerApp(
                 } else {
                     SettingsLoadingScreen()
                 }
+            }
+            composable(Destinations.SHARING) {
+                SharingScreen(sharingState, viewModel::startSharing)
             }
             composable(Destinations.CATEGORY) {
                 CategoryManagementScreen(

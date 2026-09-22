@@ -11,16 +11,33 @@ private const val UPLOAD_CHUNK_SIZE = 100
 class SharingRepository(
     private val database: AppDatabase,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
-) : com.simplesubscriptionmanager.sync.SharingSyncStore {
+) : com.simplesubscriptionmanager.sync.SharingSyncStore, com.simplesubscriptionmanager.sync.SharingStartStore {
     private val subscriptionDao = database.subscriptionDao()
     private val categoryDao = database.categoryDao()
     private val sharingDao = database.sharingDao()
 
     override suspend fun currentState(): SharingStateEntity? = sharingDao.getState()
 
-    suspend fun pendingOperation(): SharingOperationEntity? = sharingDao.getOperation()
+    override suspend fun pendingOperation(): SharingOperationEntity? = sharingDao.getOperation()
 
-    suspend fun uploadChunks(): List<SharingUploadChunkEntity> = sharingDao.getUploadChunks()
+    override suspend fun uploadChunks(): List<SharingUploadChunkEntity> = sharingDao.getUploadChunks()
+
+    override suspend fun uploadCategories(): List<SharingUploadCategoryEntity> = sharingDao.getUploadCategories()
+
+    override suspend fun uploadSubscriptions(): List<SharingUploadSubscriptionEntity> = sharingDao.getUploadSubscriptions()
+
+    override suspend fun markUploadChunk(kind: String, index: Int, state: SharingUploadChunkState): Result<Unit> = runCatching {
+        check(sharingDao.updateUploadChunkState(kind, index, state.name) == 1) { "アップロード進捗を保存できませんでした" }
+    }
+
+    override suspend fun clearExpiredStartUpload(createMutationId: String): Result<Unit> = runCatching {
+        database.withTransaction {
+            val operation = sharingDao.getOperation()
+            check(operation?.operation_type == SharingOperationType.START_UPLOAD.name &&
+                operation.create_mutation_id == createMutationId) { "共有開始操作が変更されました" }
+            sharingDao.clearOperationAndUploads()
+        }
+    }
 
     /**
      * Roomのトランザクション境界をRepositoryに集約し、完全検証済みsnapshotだけを置換する。
@@ -83,8 +100,12 @@ class SharingRepository(
         applySnapshot(snapshot, completedOperation = false)
 
     /** 現在のローカルデータを不変upload表へ複製し、再送に必要な状態を同時保存する。 */
+    override suspend fun beginStartUpload(): Result<SharingOperationEntity> =
+        beginStartUpload(idGenerator(), idGenerator(), System.currentTimeMillis())
+
     suspend fun beginStartUpload(
-        createMutationId: String = idGenerator(),
+        createMutationId: String,
+        activateMutationId: String = idGenerator(),
         now: Long = System.currentTimeMillis(),
     ): Result<SharingOperationEntity> {
         return runCatching {
@@ -145,6 +166,7 @@ class SharingRepository(
                 SharingOperationEntity(
                     operation_type = SharingOperationType.START_UPLOAD.name,
                     create_mutation_id = createMutationId,
+                    activate_mutation_id = activateMutationId,
                     upload_id = null,
                     expires_at = null,
                     checksum = snapshot.canonicalChecksum(),
@@ -157,7 +179,7 @@ class SharingRepository(
         }
     }
 
-    suspend fun recordStartUploadResponse(
+    override suspend fun recordStartUploadResponse(
         workspaceId: String,
         uploadId: String,
         expiresAt: Long,

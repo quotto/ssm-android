@@ -71,7 +71,7 @@ stateDiagram-v2
 
 参加API成功後にRoom保存が失敗した場合は、ローカル既存データを維持したまま`JOINING`を解除しない。保存済みの招待tokenには依存せず、`GET /v1/sharing/workspace`でmembershipを確認してスナップショット適用を再開する。accept送信前から応答受領までの間だけは再送に必要な招待tokenをメモリに保持するが、Room、DataStore、SavedStateHandleへ保存しない。アプリ再起動後はmembership照会で参加確定の有無を回復し、未確定ならユーザーに同じ招待URLを開き直すよう案内する。
 
-共有開始は開始時点のサブスクリプションとカテゴリを同一Roomトランザクションでupload専用表へ複製し、不変のuploadスナップショットとする。`STARTING`中はローカルCRUDを無効化する。回復情報として最初の`POST /workspaces`に使うcreate mutation ID、workspace ID、upload ID、有効期限、checksum、category/subscriptionのchunk数、各chunkの送信済み状態、操作ごとのmutation ID、activate mutation IDをRoomへ永続化する。workspace ID、upload ID、有効期限はServerの作成成功応答を受けて同じ操作行へ原子的に記録し、Server未発行のIDをクライアントで生成しない。最初のPOSTで応答を失った場合も同じcreate mutation ID、件数、checksumで再送する。プロセス再生成後は不変スナップショットから未送信または応答不明のchunkを同じmutation IDで再送し、activate応答喪失時も同じmutation IDを再利用する。既所属応答を受けた場合はworkspace取得によって完了を確認する。有効期限切れが確認できた場合だけuploadスナップショットと回復情報を破棄し、LOCAL_ONLYの既存データを維持する。
+共有開始は開始時点のサブスクリプションとカテゴリを同一Roomトランザクションでupload専用表へ複製し、不変のuploadスナップショットとする。`STARTING`中はローカルCRUDを無効化する。回復情報として最初の`POST /workspaces`に使うcreate mutation ID、workspace ID、upload ID、有効期限、checksum、category/subscriptionのchunk数、各chunkの送信済み状態、操作ごとのmutation ID、activate mutation IDをRoomへ永続化する。workspace ID、upload ID、有効期限はServerの作成成功応答を受けて同じ操作行へ原子的に記録し、Server未発行のIDをクライアントで生成しない。最初のPOSTで応答を失った場合も同じcreate mutation ID、件数、checksumで再送する。プロセス再生成後は不変スナップショットから未送信または応答不明のchunkを同じmutation IDで再送し、activate応答喪失時も同じmutation IDを再利用する。既所属応答を受けた場合はworkspace取得によって完了を確認する。upload期限から10分以上経過してServerが`UPLOAD_INCOMPLETE`を返した場合、保存済みworkspace IDでACTIVE snapshotを照会する。完全照合できれば共有状態へ反映し、`NOT_FOUND`ならuploadスナップショットと回復情報だけを破棄する。照会失敗や内容不一致では回復情報を維持する。LOCAL_ONLYの既存データを維持する。
 
 OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected workspace revision、mutation IDを削除要求前に永続化する。応答喪失後の再送または状態確認で同じworkspaceに対する`WORKSPACE_DELETED`を受けた場合は、削除成功の回復としてサブスクリプションとカテゴリを維持し、server revisionと共有メタデータだけを除去してLOCAL_ONLYへ戻す。通常のOWNER同期中またはMEMBER端末で`WORKSPACE_DELETED`を受けた場合は共有対象を初期化する。
 
@@ -120,6 +120,10 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 ### 7.3 共有開始
 
 共有開始確認は、送信対象、全員が編集可能であること、匿名UID喪失時の回復不能、保持・削除、D1バックアップに最大7日残存し得ることをスクロール可能な本文で示す。利用規約とプライバシーポリシーはビルド時注入URLへ遷移する。`sharing-consent-v1`への同意チェック後だけ開始できる。同意日時は端末時刻で保存する。
+
+URLの入力名はGradle property `sharingTermsUrl` / `sharingPrivacyUrl`、環境変数 `SHARING_TERMS_URL` / `SHARING_PRIVACY_URL` とする。開発用ビルドでは外部設定からダミーHTTPS URLを渡す。両URL未設定のビルドは失敗し、本番品質ゲートでは開発用ダミーURLを許可しない。
+
+ローカル検証例: `SHARING_TERMS_URL=https://example.com/ SHARING_PRIVACY_URL=https://example.com/ ./gradlew testDebugUnitTest lintDebug assembleStagingDebug`。公開前に実際のポリシーページURLを設定する。
 
 ### 7.4 招待発行結果
 

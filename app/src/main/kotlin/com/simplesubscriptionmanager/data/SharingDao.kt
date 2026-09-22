@@ -52,6 +52,9 @@ interface SharingDao {
     @Query("SELECT * FROM sharing_upload_chunks ORDER BY kind, chunk_index")
     suspend fun getUploadChunks(): List<SharingUploadChunkEntity>
 
+    @Query("UPDATE sharing_upload_chunks SET state = :state WHERE kind = :kind AND chunk_index = :index")
+    suspend fun updateUploadChunkState(kind: String, index: Int, state: String): Int
+
     @Query("DELETE FROM sharing_upload_categories")
     suspend fun deleteUploadCategories()
 

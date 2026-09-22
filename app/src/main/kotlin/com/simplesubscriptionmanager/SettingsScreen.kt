@@ -141,6 +141,8 @@ internal fun SettingsScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                PolicyLinks { url -> context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
                 Column(
                     modifier = Modifier.fillMaxWidth().then(
                         if (rateError != null) Modifier.testTag("exchange_rate_error") else Modifier,
@@ -198,6 +200,8 @@ internal fun SettingsLoadingScreen() {
         ) {
             CircularProgressIndicator(modifier = Modifier.size(24.dp))
             Text(stringResource(R.string.settings_loading), modifier = Modifier.testTag("settings_loading"))
+            val context = androidx.compose.ui.platform.LocalContext.current
+            PolicyLinks { url -> context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
         }
     }
 }

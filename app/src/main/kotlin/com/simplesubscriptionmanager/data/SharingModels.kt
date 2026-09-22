@@ -61,11 +61,11 @@ object SharingLimits {
     fun validateCounts(subscriptionCount: Int, categoryCount: Int): Result<Unit> {
         if (subscriptionCount !in 0..MAX_SHARED_SUBSCRIPTIONS) {
             return Result.failure(
-                SharingLimitExceededException("サブスクリプション", MAX_SHARED_SUBSCRIPTIONS),
+                SharingLimitExceededException("サブスクリプション", MAX_SHARED_SUBSCRIPTIONS, subscriptionCount),
             )
         }
         if (categoryCount !in 0..MAX_SHARED_CATEGORIES) {
-            return Result.failure(SharingLimitExceededException("カテゴリ", MAX_SHARED_CATEGORIES))
+            return Result.failure(SharingLimitExceededException("カテゴリ", MAX_SHARED_CATEGORIES, categoryCount))
         }
         return Result.success(Unit)
     }
@@ -74,7 +74,8 @@ object SharingLimits {
 class SharingLimitExceededException(
     val itemName: String,
     val limit: Int,
-) : IllegalStateException("$itemName は${limit}件まで登録できます")
+    val actual: Int? = null,
+) : IllegalStateException(if (actual == null) "$itemName は${limit}件まで登録できます" else "$itemName は${actual}件です。共有は${limit}件までです")
 
 object SharingSnapshotValidator {
     private val uuidPattern = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
@@ -193,14 +194,14 @@ object SharingSnapshotValidator {
 
 fun SharingWorkspaceSnapshot.canonicalJson(): String {
     val categories = categories.sortedBy { it.id }.joinToString(",") { category ->
-        "{\"id\":${jsonString(category.id)},\"name\":${jsonString(category.name)},\"color\":${jsonString(category.color)}}"
+        "{\"id\":${sharingJsonString(category.id)},\"name\":${sharingJsonString(category.name)},\"color\":${sharingJsonString(category.color)}}"
     }
     val subscriptions = subscriptions.sortedBy { it.id }.joinToString(",") { subscription ->
-        "{\"id\":${jsonString(subscription.id)},\"serviceName\":${jsonString(subscription.serviceName)}," +
-            "\"billingCycle\":${jsonString(subscription.billingCycle.name)},\"amount\":${subscription.amount}," +
-            "\"currency\":${jsonString(subscription.currency.name)},\"categoryId\":" +
-            (subscription.categoryId?.let(::jsonString) ?: "null") +
-            ",\"status\":${jsonString(subscription.status.name)}}"
+        "{\"id\":${sharingJsonString(subscription.id)},\"serviceName\":${sharingJsonString(subscription.serviceName)}," +
+            "\"billingCycle\":${sharingJsonString(subscription.billingCycle.name)},\"amount\":${subscription.amount}," +
+            "\"currency\":${sharingJsonString(subscription.currency.name)},\"categoryId\":" +
+            (subscription.categoryId?.let(::sharingJsonString) ?: "null") +
+            ",\"status\":${sharingJsonString(subscription.status.name)}}"
     }
     return "{\"categories\":[$categories],\"subscriptions\":[$subscriptions]}"
 }
@@ -212,7 +213,7 @@ fun SharingWorkspaceSnapshot.canonicalChecksum(): String {
     return "sha256:$digest"
 }
 
-private fun jsonString(value: String): String = buildString {
+internal fun sharingJsonString(value: String): String = buildString {
     append('"')
     var index = 0
     while (index < value.length) {

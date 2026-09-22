@@ -18,6 +18,8 @@ env:
   VERSION_MINOR: ${{ vars.VERSION_MINOR }}
   PRODUCTION_API_BASE_URL: ${{ vars.PRODUCTION_API_BASE_URL }}
   STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
+  SHARING_TERMS_URL: ${{ vars.SHARING_TERMS_URL }}
+  SHARING_PRIVACY_URL: ${{ vars.SHARING_PRIVACY_URL }}
   FIREBASE_APP_ID_PRODUCTION: ${{ vars.FIREBASE_APP_ID_PRODUCTION }}
 
 jobs:
@@ -34,6 +36,8 @@ jobs:
           test -n "$VERSION_MAJOR" && [[ "$VERSION_MAJOR" =~ ^[0-9]+$ ]]
           test -n "$VERSION_MINOR" && [[ "$VERSION_MINOR" =~ ^[0-9]+$ ]]
           test -n "$PRODUCTION_API_BASE_URL"
+          test -n "$SHARING_TERMS_URL"
+          test -n "$SHARING_PRIVACY_URL"
           test -n "${STAGING_API_BASE_URL:-https://ssm-stg.wackwack.net}"
           test -n "$FIREBASE_APP_ID_PRODUCTION"
           [[ "$FIREBASE_APP_ID_PRODUCTION" =~ ^1:[0-9]+:android:[a-f0-9]+$ ]]
@@ -58,6 +62,11 @@ jobs:
                   raise SystemExit(f"invalid {name} API base URL")
           if production.rstrip("/") == staging.rstrip("/"):
               raise SystemExit("production and staging API base URLs must differ")
+          for name in ("SHARING_TERMS_URL", "SHARING_PRIVACY_URL"):
+              value = os.environ[name]
+              parsed = urlparse(value)
+              if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+                  raise SystemExit(f"invalid {name}")
           PY
 
   production-quality-gate:

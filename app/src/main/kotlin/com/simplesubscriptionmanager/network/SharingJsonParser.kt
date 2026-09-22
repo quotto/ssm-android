@@ -19,6 +19,52 @@ import java.math.BigInteger
 private const val MAX_SAFE_JSON_INTEGER = 9_007_199_254_740_991L
 
 object SharingJsonParser {
+    fun parseStartResponse(body: String): SharingStartResponse = parse(body) { reader ->
+        var workspaceId: String? = null
+        var uploadId: String? = null
+        var expiresAt: Long? = null
+        val fields = HashSet<String>()
+        beginObject(reader, "start response")
+        while (reader.hasNext()) {
+            val field = reader.nextName()
+            if (!fields.add(field)) invalid("start response duplicate field")
+            when (field) {
+                "workspaceId" -> workspaceId = readString(reader, "workspaceId")
+                "uploadId" -> uploadId = readString(reader, "uploadId")
+                "expiresAt" -> expiresAt = readInteger(reader, "expiresAt")
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        val result = SharingStartResponse(
+            workspaceId ?: invalid("workspaceId"),
+            uploadId ?: invalid("uploadId"),
+            expiresAt ?: invalid("expiresAt"),
+        )
+        SharingSnapshotValidator.requireUuid(result.workspaceId, "workspaceId")
+        SharingSnapshotValidator.requireUuid(result.uploadId, "uploadId")
+        SharingSnapshotValidator.requireEpochMillis(result.expiresAt, "expiresAt")
+        result
+    }
+
+    fun requireAccepted(body: String) = parse(body) { reader ->
+        var accepted = false
+        var seen = false
+        beginObject(reader, "upload progress")
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "accepted" -> {
+                    requireToken(reader, Token.BOOLEAN, "accepted")
+                    accepted = reader.nextBoolean()
+                    seen = true
+                }
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        require(seen && accepted) { "accepted" }
+    }
+
     fun parseWorkspace(body: String): SharingWorkspaceSnapshot = parse(body) { reader ->
         var workspaceId: String? = null
         var workspaceRevision: Long? = null

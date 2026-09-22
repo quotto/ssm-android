@@ -154,8 +154,11 @@ class SharingPersistenceIntegrationTest {
         assertEquals(1, operation.category_chunk_count)
         assertEquals(1, operation.subscription_chunk_count)
         assertEquals(2, repository.uploadChunks().size)
+        assertNotNull(operation.activate_mutation_id)
         assertNotNull(operation.checksum)
         assertNull(repository.currentState())
+        assertTrue(repository.markUploadChunk(SharingUploadKind.CATEGORY.name, 0, SharingUploadChunkState.ACCEPTED).isSuccess)
+        assertEquals(SharingUploadChunkState.ACCEPTED.name, SharingRepository(database).uploadChunks().first { it.kind == SharingUploadKind.CATEGORY.name }.state)
         assertTrue(
             repository.recordStartUploadResponse(
                 "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -166,6 +169,10 @@ class SharingPersistenceIntegrationTest {
         val updatedOperation = repository.pendingOperation()!!
         assertEquals("22222222-2222-4222-8222-222222222222", updatedOperation.upload_id)
         assertEquals(1_790_000_000_000, updatedOperation.expires_at)
+        assertTrue(repository.clearExpiredStartUpload(operation.create_mutation_id!!).isSuccess)
+        assertNull(repository.pendingOperation())
+        assertTrue(repository.uploadChunks().isEmpty())
+        assertTrue(database.subscriptionDao().findAllEntities().any { it.service_name == "固定" })
     }
 
     @Test

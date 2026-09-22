@@ -18,6 +18,11 @@ import com.simplesubscriptionmanager.domain.SummaryPeriod
 import com.simplesubscriptionmanager.domain.summarizeCategories
 import com.simplesubscriptionmanager.sync.PresetSyncRunner
 import com.simplesubscriptionmanager.sync.SharingCoordinator
+import com.simplesubscriptionmanager.sync.SharingStartCoordinator
+import com.simplesubscriptionmanager.sync.SharingConsent
+import com.simplesubscriptionmanager.data.SharingRepository
+import com.simplesubscriptionmanager.data.SharingRole
+import com.simplesubscriptionmanager.network.SharingApiException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -55,7 +60,13 @@ class MainViewModel(
     private val presetReader: PresetReader? = null,
     private val categoryRepository: CategoryRepository? = null,
     private val sharingCoordinator: SharingCoordinator? = null,
+    private val sharingStartCoordinator: SharingStartCoordinator? = null,
+    private val sharingRepository: SharingRepository? = null,
 ) : ViewModel() {
+    enum class SharingStartError { EXPIRED, API_FAILED }
+    data class SharingUiState(val role: SharingRole? = null, val pending: Boolean = false, val busy: Boolean = false, val error: String? = null, val errorKind: SharingStartError? = null)
+    private val _sharingUiState = MutableStateFlow(SharingUiState())
+    val sharingUiState: StateFlow<SharingUiState> = _sharingUiState
     private val presetSyncError = MutableStateFlow(false)
     private val categoryReloadRequests = MutableStateFlow(0)
 
@@ -117,6 +128,15 @@ class MainViewModel(
         sharingCoordinator?.let { coordinator ->
             viewModelScope.launch { coordinator.startup() }
         }
+        viewModelScope.launch {
+            refreshSharingStatus()
+            if (_sharingUiState.value.pending) {
+                preferencesRepository.latestSharingConsent()?.let { consent ->
+                    sharingStartCoordinator?.start(consent)
+                    refreshSharingStatus()
+                }
+            }
+        }
     }
 
     fun onAppForeground() {
@@ -133,6 +153,31 @@ class MainViewModel(
         sharingCoordinator?.let { coordinator ->
             viewModelScope.launch { coordinator.manualRefresh() }
         }
+    }
+
+    suspend fun startSharing(): Result<Unit> {
+        val coordinator = sharingStartCoordinator ?: return Result.failure(IllegalStateException("共有開始を利用できません"))
+        _sharingUiState.value = _sharingUiState.value.copy(busy = true, error = null, errorKind = null)
+        val result = coordinator.start(SharingConsent("sharing-consent-v1", System.currentTimeMillis()))
+        refreshSharingStatus()
+        val error = result.exceptionOrNull()
+        val kind = when {
+            error is SharingApiException && error.errorCode == "UPLOAD_INCOMPLETE" && !_sharingUiState.value.pending -> SharingStartError.EXPIRED
+            error is SharingApiException -> SharingStartError.API_FAILED
+            else -> null
+        }
+        _sharingUiState.value = _sharingUiState.value.copy(busy = false, error = if (kind == null) error?.message else null, errorKind = kind)
+        return result
+    }
+
+    private suspend fun refreshSharingStatus() {
+        val repository = sharingRepository ?: return
+        val state = repository.currentState()
+        val pending = repository.pendingOperation() != null
+        _sharingUiState.value = _sharingUiState.value.copy(
+            role = state?.role?.let { runCatching { SharingRole.valueOf(it) }.getOrNull() },
+            pending = pending,
+        )
     }
 
     fun onListReloaded() {
@@ -213,8 +258,10 @@ class MainViewModel(
         return result
     }
 
-    private suspend fun sharingMutationBlockReason(): String? =
-        sharingCoordinator?.canMutate()?.takeUnless { it.allowed }?.reason
+    private suspend fun sharingMutationBlockReason(): String? {
+        if (sharingRepository?.pendingOperation() != null) return "共有操作の完了まで変更できません"
+        return sharingCoordinator?.canMutate()?.takeUnless { it.allowed }?.reason
+    }
 
     companion object {
         fun factory(
@@ -224,6 +271,8 @@ class MainViewModel(
             presetReader: PresetReader? = null,
             categoryRepository: CategoryRepository? = null,
             sharingCoordinator: SharingCoordinator? = null,
+            sharingStartCoordinator: SharingStartCoordinator? = null,
+            sharingRepository: SharingRepository? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = MainViewModel(
@@ -233,6 +282,8 @@ class MainViewModel(
                 presetReader,
                 categoryRepository,
                 sharingCoordinator,
+                sharingStartCoordinator,
+                sharingRepository,
             ) as T
         }
     }

@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.net.URI
 
 plugins {
     id("com.android.application")
@@ -45,6 +46,14 @@ val configuredProductionApiBaseUrl = configuredValue("productionApiBaseUrl", "PR
 // A non-routable value keeps local productionDebug unit tests deterministic;
 // productionGate always requires the protected real endpoint below.
 val productionApiBaseUrl = configuredProductionApiBaseUrl ?: "https://production.invalid"
+val sharingTermsUrl = configuredValue("sharingTermsUrl", "SHARING_TERMS_URL").orEmpty()
+val sharingPrivacyUrl = configuredValue("sharingPrivacyUrl", "SHARING_PRIVACY_URL").orEmpty()
+fun requirePolicyUrl(url: String, name: String) {
+    val parsed = URI(url)
+    require(parsed.scheme == "https" && !parsed.host.isNullOrBlank() && parsed.userInfo == null) { "$name must be an HTTPS URL" }
+}
+requirePolicyUrl(sharingTermsUrl, "sharingTermsUrl")
+requirePolicyUrl(sharingPrivacyUrl, "sharingPrivacyUrl")
 val uploadKeystorePath = configuredValue("androidUploadKeystorePath", "ANDROID_UPLOAD_KEYSTORE_PATH")
 val uploadKeyAlias = configuredValue("androidUploadKeyAlias", "ANDROID_UPLOAD_KEY_ALIAS")
 val uploadKeystorePassword = configuredValue("androidUploadKeystorePassword", "ANDROID_UPLOAD_KEYSTORE_PASSWORD")
@@ -62,6 +71,11 @@ if (uploadSigningConfigured) {
 }
 
 val productionGate = providers.gradleProperty("productionGate").orNull == "true"
+if (productionGate) {
+    require(URI(sharingTermsUrl).host != "example.com" && URI(sharingPrivacyUrl).host != "example.com") {
+        "productionGate requires real sharing policy URLs"
+    }
+}
 gradle.taskGraph.whenReady {
     if (allTasks.any { it.name.contains("production", ignoreCase = true) }) {
         BuildConfiguration.requireProductionUrl(
@@ -93,10 +107,14 @@ android {
             dimension = "environment"
             applicationIdSuffix = ".staging"
             buildConfigField("String", "API_BASE_URL", "\"$stagingApiBaseUrl\"")
+            buildConfigField("String", "SHARING_TERMS_URL", "\"$sharingTermsUrl\"")
+            buildConfigField("String", "SHARING_PRIVACY_URL", "\"$sharingPrivacyUrl\"")
         }
         create("production") {
             dimension = "environment"
             buildConfigField("String", "API_BASE_URL", "\"${productionApiBaseUrl.orEmpty()}\"")
+            buildConfigField("String", "SHARING_TERMS_URL", "\"$sharingTermsUrl\"")
+            buildConfigField("String", "SHARING_PRIVACY_URL", "\"$sharingPrivacyUrl\"")
         }
     }
 

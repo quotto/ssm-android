@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="sharing">共有</string>
+    <string name="sharing_local_status">この端末だけで利用中</string>
+    <string name="sharing_owner_status">共有中（オーナー）</string>
+    <string name="sharing_member_status">共有中（メンバー）</string>
+    <string name="sharing_pending">共有開始を再開できます。通信が使える状態でお試しください。</string>
+    <string name="sharing_consent_description">すべてのサブスクリプションとカテゴリをクラウドへ送信し、参加者全員が編集できるようにします。匿名アカウントを失うと共有やクラウドデータの削除権限を回復できない場合があります。共有データは削除操作まで保持され、基盤のバックアップには削除後も最大7日残る場合があります。長期間利用されない共有は運営者が確認して削除する場合があり、事前通知や復旧は保証されません。</string>
+    <string name="sharing_consent_check">共有データの扱いを理解し、同意します</string>
+    <string name="sharing_start">共有を開始</string>
+    <string name="sharing_upload_expired">アップロードの有効期限が切れました。共有開始をやり直してください</string>
+    <string name="sharing_start_failed">共有開始に失敗しました。通信状態を確認して再試行してください</string>
+    <string name="terms_of_use">利用規約</string>
+    <string name="privacy_policy">プライバシーポリシー</string>
     <string name="app_name">サブスクリプション管理</string>
     <string name="tab_summary">サマリー</string>
     <string name="tab_list">一覧</string>

@@ -24,6 +24,8 @@ jobs:
       VERSION_MAJOR: ${{ vars.VERSION_MAJOR }}
       VERSION_MINOR: ${{ vars.VERSION_MINOR }}
       STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
+      SHARING_TERMS_URL: ${{ vars.SHARING_TERMS_URL || 'https://example.com/' }}
+      SHARING_PRIVACY_URL: ${{ vars.SHARING_PRIVACY_URL || 'https://example.com/' }}
     steps:
       - name: Check out PR source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

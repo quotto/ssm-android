@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
@@ -101,10 +102,16 @@ class MainActivityTest {
         composeRule.onNodeWithTag("tab_list").assertIsSelected()
         composeRule.onNodeWithTag("tab_summary").assertIsNotSelected()
         composeRule.onNodeWithTag("tab_category").assertIsNotSelected()
+        composeRule.onNodeWithTag("tab_sharing").assertIsNotSelected()
         composeRule.onNodeWithTag("tab_settings").assertIsNotSelected()
         composeRule.onNodeWithTag("tab_category").performClick()
         composeRule.onNodeWithTag("category_add").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_category").assertIsSelected()
+        composeRule.onNodeWithTag("tab_sharing").performClick()
+        composeRule.onNodeWithTag("tab_sharing").assertIsSelected()
+        composeRule.onNodeWithTag("sharing_start_button").assertIsNotEnabled()
+        composeRule.onNodeWithTag("sharing_consent_checkbox").performScrollTo().performClick()
+        composeRule.onNodeWithTag("sharing_start_button").assertIsEnabled()
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.onNodeWithTag("settings_heading").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_settings").assertIsSelected()
