@@ -144,6 +144,8 @@ import com.simplesubscriptionmanager.network.SharingInvitationApiClient
 import com.simplesubscriptionmanager.sync.SharingJoinCoordinator
 import com.simplesubscriptionmanager.sync.SharingCrudCoordinator
 import com.simplesubscriptionmanager.network.SharingCrudApiClient
+import com.simplesubscriptionmanager.sync.SharingLifecycleCoordinator
+import com.simplesubscriptionmanager.network.SharingLifecycleApiClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -206,6 +208,7 @@ class MainActivity : ComponentActivity() {
             sharingRepository = sharingRepository,
             sharingJoinCoordinator = SharingJoinCoordinator(invitationApi, sharingApi, sharingRepository),
             sharingCrudCoordinator = SharingCrudCoordinator(SharingCrudApiClient(sharingApi), sharingRepository),
+            sharingLifecycleCoordinator = SharingLifecycleCoordinator(SharingLifecycleApiClient(sharingApi), sharingRepository),
         )
     }
 
@@ -300,6 +303,7 @@ fun SubscriptionManagerApp(
     val savedMessage = stringResource(R.string.saved)
     val deletedMessage = stringResource(R.string.deleted)
     val sharingItemDeletedMessage = stringResource(R.string.sharing_item_deleted)
+    val sharingRevokedMessage = stringResource(R.string.sharing_revoked_notice)
     LaunchedEffect(state.presetSyncError) {
         if (state.presetSyncError) {
             snackbarHostState.showSnackbar(syncErrorMessage)
@@ -332,6 +336,16 @@ fun SubscriptionManagerApp(
     LaunchedEffect(inviteToken) {
         if (inviteToken != null && current != Destinations.SHARING) {
             navController.navigate(Destinations.SHARING) { launchSingleTop = true }
+        }
+    }
+    LaunchedEffect(sharingState.revocationGeneration) {
+        if (sharingState.revocationGeneration > 0) {
+            presetSelection = null
+            navController.navigate(Destinations.SHARING) {
+                popUpTo(Destinations.LIST)
+                launchSingleTop = true
+            }
+            snackbarHostState.showSnackbar(sharingRevokedMessage)
         }
     }
     val showBottomBar = current == Destinations.SUMMARY || current == Destinations.LIST ||
@@ -520,8 +534,21 @@ fun SubscriptionManagerApp(
                 }
             }
             composable(Destinations.SHARING) {
-                SharingScreen(sharingState, inviteToken, inviteState, viewModel::startSharing,
-                    viewModel::acceptInvitation, viewModel::clearInviteToken)
+                SharingScreen(
+                    state = sharingState,
+                    inviteToken = inviteToken,
+                    invite = inviteState,
+                    onStart = viewModel::startSharing,
+                    onAcceptInvite = viewModel::acceptInvitation,
+                    onDismissInvite = viewModel::clearInviteToken,
+                    onCreateInvitation = viewModel::createSharingInvitation,
+                    onClearInvitation = viewModel::clearSharingInvitation,
+                    onUpdateMemberLabel = viewModel::updateSharingMemberLabel,
+                    onRemoveMember = viewModel::removeSharingMember,
+                    onLeave = viewModel::leaveSharing,
+                    onPrepareCloudDelete = viewModel::prepareSharingCloudDelete,
+                    onDeleteCloudData = viewModel::deleteSharingCloudData,
+                )
             }
             composable(Destinations.CATEGORY) {
                 CategoryManagementScreen(

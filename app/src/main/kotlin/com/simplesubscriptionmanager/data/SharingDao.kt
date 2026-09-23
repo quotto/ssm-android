@@ -13,6 +13,9 @@ interface SharingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertState(state: SharingStateEntity)
 
+    @Query("DELETE FROM sharing_state")
+    suspend fun deleteState()
+
     @Query("SELECT * FROM sharing_members ORDER BY membership_id")
     suspend fun getMembers(): List<SharingMemberEntity>
 

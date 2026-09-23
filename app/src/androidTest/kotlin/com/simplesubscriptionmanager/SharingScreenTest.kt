@@ -5,13 +5,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.simplesubscriptionmanager.data.SharingRole
+import com.simplesubscriptionmanager.data.SharingMemberEntity
 import com.simplesubscriptionmanager.network.SharingInvitationPreview
 import com.simplesubscriptionmanager.ui.MainViewModel
 import org.junit.Assert.assertEquals
@@ -72,5 +75,50 @@ class SharingScreenTest {
         assertEquals(0, calls)
         compose.onNodeWithTag("invite_accept").performClick()
         assertEquals(1, calls)
+    }
+
+    @Test
+    fun ownerCloudDeleteRequiresExactConfirmationAndMemberCountIsShown() {
+        var deletes = 0
+        compose.setContent {
+            SubscriptionManagerTheme {
+                SharingScreen(
+                    state = MainViewModel.SharingUiState(
+                        role = SharingRole.OWNER,
+                        members = listOf(
+                            SharingMemberEntity("00000000-0000-4000-8000-000000000001", "OWNER", "自分"),
+                            SharingMemberEntity("00000000-0000-4000-8000-000000000002", "MEMBER", "家族"),
+                        ),
+                    ),
+                    onDeleteCloudData = { deletes++; Result.success(Unit) },
+                )
+            }
+        }
+
+        compose.onNodeWithText("参加者 2 / 3").assertIsDisplayed()
+        compose.onNodeWithTag("sharing_delete_cloud").performClick()
+        compose.onNodeWithTag("sharing_delete_confirm").assertIsNotEnabled()
+        compose.onNodeWithTag("sharing_delete_confirmation").performTextInput("削除")
+        compose.onNodeWithTag("sharing_delete_confirm").assertIsEnabled().performClick()
+        assertEquals(1, deletes)
+    }
+
+    @Test
+    fun memberLeaveRequiresConfirmation() {
+        var leaves = 0
+        compose.setContent {
+            SubscriptionManagerTheme {
+                SharingScreen(
+                    state = MainViewModel.SharingUiState(role = SharingRole.MEMBER),
+                    onLeave = { leaves++; Result.success(Unit) },
+                )
+            }
+        }
+
+        compose.onNodeWithTag("sharing_leave").performClick()
+        assertEquals(0, leaves)
+        compose.onNodeWithTag("sharing_confirm_action").performClick()
+        compose.waitForIdle()
+        assertEquals(1, leaves)
     }
 }

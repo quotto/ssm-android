@@ -21,6 +21,7 @@ import com.simplesubscriptionmanager.sync.SharingCoordinator
 import com.simplesubscriptionmanager.sync.SharingStartCoordinator
 import com.simplesubscriptionmanager.sync.SharingJoinCoordinator
 import com.simplesubscriptionmanager.sync.SharingCrudCoordinator
+import com.simplesubscriptionmanager.sync.SharingLifecycleCoordinator
 import com.simplesubscriptionmanager.sync.SharingConsent
 import com.simplesubscriptionmanager.data.SharingRepository
 import com.simplesubscriptionmanager.data.SharingRole
@@ -33,6 +34,9 @@ import com.simplesubscriptionmanager.domain.validateCategory
 import com.simplesubscriptionmanager.domain.validateSubscription
 import java.util.UUID
 import com.simplesubscriptionmanager.network.SharingInvitationPreview
+import com.simplesubscriptionmanager.network.SharingInvitationCreated
+import com.simplesubscriptionmanager.network.SharingInviteLink
+import com.simplesubscriptionmanager.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +47,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -74,6 +79,7 @@ class MainViewModel(
     private val sharingRepository: SharingRepository? = null,
     private val sharingJoinCoordinator: SharingJoinCoordinator? = null,
     private val sharingCrudCoordinator: SharingCrudCoordinator? = null,
+    private val sharingLifecycleCoordinator: SharingLifecycleCoordinator? = null,
 ) : ViewModel() {
     private val _inviteToken = MutableStateFlow<String?>(null)
     val inviteToken: StateFlow<String?> = _inviteToken
@@ -130,7 +136,17 @@ class MainViewModel(
     }
 
     enum class SharingStartError { EXPIRED, API_FAILED }
-    data class SharingUiState(val role: SharingRole? = null, val pendingOperationType: SharingOperationType? = null, val busy: Boolean = false, val error: String? = null, val errorKind: SharingStartError? = null) {
+    data class SharingUiState(
+        val role: SharingRole? = null,
+        val members: List<com.simplesubscriptionmanager.data.SharingMemberEntity> = emptyList(),
+        val pendingOperationType: SharingOperationType? = null,
+        val busy: Boolean = false,
+        val error: String? = null,
+        val errorKind: SharingStartError? = null,
+        val invitation: SharingInvitationCreated? = null,
+        val revocationGeneration: Int = 0,
+        val mutationBlockedReason: String? = null,
+    ) {
         val pending: Boolean get() = pendingOperationType != null
     }
     private val _sharingUiState = MutableStateFlow(SharingUiState())
@@ -197,6 +213,7 @@ class MainViewModel(
             refreshSharingStatus()
             sharingJoinCoordinator?.recover()
             sharingCrudCoordinator?.recover()
+            sharingLifecycleCoordinator?.recover()
             sharingCoordinator?.startup()
             refreshSharingStatus()
             if (_sharingUiState.value.pendingOperationType == SharingOperationType.START_UPLOAD) {
@@ -206,11 +223,36 @@ class MainViewModel(
                 }
             }
         }
+        sharingCoordinator?.let { coordinator ->
+            viewModelScope.launch {
+                coordinator.revocationEvents.collect {
+                    val localState = sharingRepository?.currentState()
+                    val pending = sharingRepository?.pendingLifecycleOperation()
+                    val result = if (localState?.role == SharingRole.OWNER.name &&
+                        pending?.operation_type == SharingOperationType.CLOUD_DELETE.name) {
+                        sharingLifecycleCoordinator?.recover()
+                    } else {
+                        sharingLifecycleCoordinator?.initializeAfterExplicitRevocation()
+                    } ?: Result.failure(IllegalStateException("共有データを初期化できません"))
+                    if (result.isSuccess) {
+                        refreshSharingStatus()
+                        _sharingUiState.value = _sharingUiState.value.copy(
+                            revocationGeneration = _sharingUiState.value.revocationGeneration + 1,
+                        )
+                    } else {
+                        _sharingUiState.value = _sharingUiState.value.copy(error = "共有データを初期化できません")
+                    }
+                }
+            }
+        }
     }
 
     fun onAppForeground() {
         sharingCoordinator?.let { coordinator ->
-            viewModelScope.launch { coordinator.onForeground() }
+            viewModelScope.launch {
+                coordinator.onForeground()
+                refreshSharingStatus()
+            }
         }
     }
 
@@ -223,6 +265,7 @@ class MainViewModel(
             viewModelScope.launch {
                 val recovered = recoverPendingCrud()
                 if (recovered.isSuccess) coordinator.manualRefresh()
+                refreshSharingStatus()
             }
         }
     }
@@ -249,8 +292,90 @@ class MainViewModel(
             ?.let { runCatching { SharingOperationType.valueOf(it) }.getOrNull() }
         _sharingUiState.value = _sharingUiState.value.copy(
             role = state?.role?.let { runCatching { SharingRole.valueOf(it) }.getOrNull() },
+            members = if (state == null) emptyList() else repository.currentMembers(),
             pendingOperationType = pending,
+            mutationBlockedReason = sharingCoordinator?.canMutate()?.takeUnless { it.allowed }?.reason,
         )
+    }
+
+    suspend fun createSharingInvitation(label: String): Result<Unit> = lifecycleAction {
+        val created = sharingLifecycleCoordinator?.createInvitation(label)
+            ?: return@lifecycleAction Result.failure(IllegalStateException("招待を作成できません"))
+        created.map { invitation ->
+            check(SharingInviteLink.tokenFrom(invitation.inviteUrl, BuildConfig.SHARING_LINK_HOST) != null) {
+                "招待URLを検証できません"
+            }
+            _sharingUiState.value = _sharingUiState.value.copy(invitation = invitation)
+        }
+    }
+
+    fun clearSharingInvitation() {
+        _sharingUiState.value = _sharingUiState.value.copy(invitation = null, error = null)
+    }
+
+    suspend fun removeSharingMember(membershipId: String): Result<Unit> = lifecycleAction {
+        sharingLifecycleCoordinator?.removeMember(membershipId)
+            ?: Result.failure(IllegalStateException("メンバーを削除できません"))
+    }
+
+    suspend fun updateSharingMemberLabel(membershipId: String, label: String): Result<Unit> = lifecycleAction {
+        sharingLifecycleCoordinator?.updateMemberLabel(membershipId, label)
+            ?: Result.failure(IllegalStateException("参加者ラベルを変更できません"))
+    }
+
+    suspend fun prepareSharingCloudDelete(): Result<Unit> = lifecycleAction {
+        sharingLifecycleCoordinator?.refreshBeforeCloudDelete()
+            ?: Result.failure(IllegalStateException("最新の共有情報を取得できません"))
+    }
+
+    suspend fun leaveSharing(): Result<Unit> = lifecycleAction {
+        sharingLifecycleCoordinator?.leave()
+            ?: Result.failure(IllegalStateException("共有を解除できません"))
+    }
+
+    suspend fun deleteSharingCloudData(): Result<Unit> = lifecycleAction {
+        sharingLifecycleCoordinator?.deleteCloudData()
+            ?: Result.failure(IllegalStateException("クラウドデータを削除できません"))
+    }
+
+    private suspend fun lifecycleAction(block: suspend () -> Result<Unit>): Result<Unit> {
+        sharingMutationBlockReason()?.let { reason ->
+            _sharingUiState.value = _sharingUiState.value.copy(error = reason, mutationBlockedReason = reason)
+            return Result.failure(IllegalStateException(reason))
+        }
+        _sharingUiState.value = _sharingUiState.value.copy(busy = true, error = null)
+        val result = try {
+            block()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+        val failure = result.exceptionOrNull()
+        if (failure is SharingApiException && failure.kind == com.simplesubscriptionmanager.network.SharingApiFailureKind.REVOCATION) {
+            val reset = sharingLifecycleCoordinator?.initializeAfterExplicitRevocation()
+                ?: Result.failure(IllegalStateException("共有データを初期化できません"))
+            if (reset.isSuccess) {
+                refreshSharingStatus()
+                _sharingUiState.value = _sharingUiState.value.copy(
+                    revocationGeneration = _sharingUiState.value.revocationGeneration + 1,
+                )
+            }
+        }
+        refreshSharingStatus()
+        _sharingUiState.value = _sharingUiState.value.copy(
+            busy = false,
+            error = result.exceptionOrNull()?.let(::lifecycleErrorMessage),
+        )
+        return result
+    }
+
+    private fun lifecycleErrorMessage(error: Throwable): String = when {
+        error is SharingApiException && error.errorCode == "WORKSPACE_FULL" -> "共有メンバーが上限に達しています"
+        error is SharingApiException && error.kind == com.simplesubscriptionmanager.network.SharingApiFailureKind.REVOCATION ->
+            "共有が解除されています。再読み込みしてください"
+        error is SharingApiException -> "共有操作を完了できませんでした"
+        else -> error.message ?: "共有操作を完了できませんでした"
     }
 
     fun onListReloaded() {
@@ -446,6 +571,7 @@ class MainViewModel(
             sharingRepository: SharingRepository? = null,
             sharingJoinCoordinator: SharingJoinCoordinator? = null,
             sharingCrudCoordinator: SharingCrudCoordinator? = null,
+            sharingLifecycleCoordinator: SharingLifecycleCoordinator? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = MainViewModel(
@@ -459,6 +585,7 @@ class MainViewModel(
                 sharingRepository,
                 sharingJoinCoordinator,
                 sharingCrudCoordinator,
+                sharingLifecycleCoordinator,
             ) as T
         }
     }

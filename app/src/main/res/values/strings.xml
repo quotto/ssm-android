@@ -1,5 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="sharing_member_count">参加者 %1$d / 3</string>
+    <string name="sharing_owner_label">オーナー</string>
+    <string name="sharing_member_label">メンバー</string>
+    <string name="sharing_remove_member">メンバーを削除</string>
+    <string name="sharing_edit_member">参加者名を変更</string>
+    <string name="sharing_remove_member_message">このメンバーのアクセス権を直ちに失効します。共有データは保持されます。</string>
+    <string name="sharing_create_invitation">招待を作成</string>
+    <string name="sharing_invitation_label">参加者名</string>
+    <string name="sharing_create">作成</string>
+    <string name="sharing_invitation_created">招待を作成しました</string>
+    <string name="sharing_invitation_once">このリンクは24時間有効で、1回だけ使用できます。</string>
+    <string name="sharing_copy_link">リンクをコピー</string>
+    <string name="sharing_link_copied">招待リンクをコピーしました</string>
+    <string name="sharing_show_qr">QRコードを表示</string>
+    <string name="sharing_close">閉じる</string>
+    <string name="sharing_leave">共有を解除</string>
+    <string name="sharing_leave_message">共有を解除すると、この端末の共有サブスクリプションとカテゴリは削除され、初期カテゴリに戻ります。</string>
+    <string name="sharing_delete_cloud">クラウドデータを削除</string>
+    <string name="sharing_delete_cloud_message">共有データと招待を削除し、%1$d人全員のアクセス権を失効します。この端末の現在のデータはローカルに保持されます。</string>
+    <string name="sharing_delete_backup_notice">基盤のバックアップには削除後も最大7日間残る場合があります。</string>
+    <string name="sharing_delete_confirmation">確認のため「削除」と入力</string>
+    <string name="sharing_revoked_notice">共有が終了したため、この端末の共有データを初期化しました。</string>
     <string name="refresh_shared_data">共有データを更新</string>
     <string name="sharing_item_conflict">他の端末で変更されました。最新版を確認してください。</string>
     <string name="sharing_item_deleted">この項目は削除されています。</string>

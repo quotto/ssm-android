@@ -116,6 +116,62 @@ class SharingPersistenceIntegrationTest {
     }
 
     @Test
+    fun explicitRevocationResetsOnlySharedDataAndRestoresInitialCategories() = runBlocking {
+        val repository = SharingRepository(database)
+        database.presetWriteDao().replaceSnapshot(42, listOf(PresetEntity(
+            "service", "plan", "サービス", "プラン", "カテゴリ", 100, null, Currency.JPY.name,
+        )))
+        val shared = SharingWorkspaceSnapshot(
+            id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", revision = 3, role = SharingRole.MEMBER,
+            members = listOf(
+                SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER),
+                SharingMemberSnapshot("cccccccc-cccc-4ccc-8ccc-cccccccccccc", SharingRole.MEMBER),
+            ),
+            categories = listOf(SharingCategorySnapshot("dddddddd-dddd-4ddd-8ddd-dddddddddddd", "共有", "#42A5F5", 1, 1, 1)),
+            subscriptions = listOf(SharingSubscriptionSnapshot(
+                "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", "共有登録", BillingCycle.MONTHLY, 100,
+                Currency.JPY, "dddddddd-dddd-4ddd-8ddd-dddddddddddd", Status.ACTIVE, 1, 1, 1,
+            )),
+        )
+        assertTrue(repository.applySnapshot(shared).isSuccess)
+
+        assertTrue(repository.resetSharedDataAfterRevocation().isSuccess)
+
+        assertNull(repository.currentState())
+        assertTrue(database.subscriptionDao().findAllEntities().isEmpty())
+        assertEquals(setOf("動画配信", "AIアシスタント"), database.categoryDao().findAllEntities().map { it.name }.toSet())
+        assertEquals(42L, database.presetDao().currentVersion())
+        assertEquals("サービス", database.presetDao().search("サービス").single().service_name)
+    }
+
+    @Test
+    fun ownerCloudDeleteKeepsLocalItemsAndOnlyRemovesSharingMetadata() = runBlocking {
+        val repository = SharingRepository(database)
+        val snapshot = SharingWorkspaceSnapshot(
+            id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", revision = 3, role = SharingRole.OWNER,
+            members = listOf(SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER)),
+            categories = listOf(SharingCategorySnapshot(
+                "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "保持カテゴリ", "#42A5F5", 1, 1, 1,
+            )),
+            subscriptions = listOf(SharingSubscriptionSnapshot(
+                "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", "保持対象", BillingCycle.MONTHLY, 100,
+                Currency.JPY, "dddddddd-dddd-4ddd-8ddd-dddddddddddd", Status.ACTIVE, 1, 1, 1,
+            )),
+        )
+        assertTrue(repository.applySnapshot(snapshot).isSuccess)
+        assertTrue(repository.beginLifecycleOperation(SharingOperationType.CLOUD_DELETE.name, null, 3).isSuccess)
+
+        assertTrue(repository.returnOwnerToLocalOnly().isSuccess)
+
+        assertNull(repository.currentState())
+        assertNull(repository.pendingLifecycleOperation())
+        val kept = database.subscriptionDao().findAllEntities().single()
+        assertEquals("保持対象", kept.service_name)
+        assertNull(kept.server_revision)
+        assertNull(database.categoryDao().findByName("保持カテゴリ")!!.server_revision)
+    }
+
+    @Test
     fun validSnapshotWriteFailureRollsBackAllTablesAndPendingOperation() = runBlocking {
         val oldCategory = database.categoryDao().findByName("動画配信")!!
         assertTrue(SubscriptionRepository(database).add(

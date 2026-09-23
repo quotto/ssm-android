@@ -12,7 +12,8 @@ class SharingRepository(
     private val database: AppDatabase,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) : com.simplesubscriptionmanager.sync.SharingSyncStore, com.simplesubscriptionmanager.sync.SharingStartStore,
-    com.simplesubscriptionmanager.sync.SharingJoinStore, com.simplesubscriptionmanager.sync.SharingCrudStore {
+    com.simplesubscriptionmanager.sync.SharingJoinStore, com.simplesubscriptionmanager.sync.SharingCrudStore,
+    com.simplesubscriptionmanager.sync.SharingLifecycleStore {
     private val subscriptionDao = database.subscriptionDao()
     private val categoryDao = database.categoryDao()
     private val sharingDao = database.sharingDao()
@@ -25,6 +26,8 @@ class SharingRepository(
     suspend fun currentSubscriptionSnapshot(id: String): SharingSubscriptionSnapshot? =
         subscriptionDao.findById(id)?.toSharingSnapshot()
 
+    suspend fun currentMembers(): List<SharingMemberEntity> = sharingDao.getMembers()
+
     override suspend fun pendingOperation(): SharingOperationEntity? = sharingDao.getOperation()
 
     override suspend fun pendingJoinOperation(): SharingOperationEntity? = sharingDao.getOperation()
@@ -32,6 +35,61 @@ class SharingRepository(
     override suspend fun pendingCrudOperation(): SharingOperationEntity? = sharingDao.getOperation()?.takeIf {
         it.operation_type.startsWith("CRUD_")
     }
+
+    override suspend fun pendingLifecycleOperation(): SharingOperationEntity? = sharingDao.getOperation()?.takeIf {
+        it.operation_type == SharingOperationType.LEAVE.name || it.operation_type == SharingOperationType.CLOUD_DELETE.name ||
+            it.operation_type == SharingOperationType.REMOVE_MEMBER.name || it.operation_type == SharingOperationType.UPDATE_MEMBER.name
+    }
+
+    override suspend fun beginLifecycleOperation(type: String, targetMembershipId: String?, expectedRevision: Long?, requestBody: String?): Result<SharingOperationEntity> = runCatching {
+        database.withTransaction {
+            val state = sharingDao.getState() ?: error("共有中ではありません")
+            check(sharingDao.getOperation() == null) { "別の共有操作が進行中です" }
+            val operationType = SharingOperationType.valueOf(type)
+            require(operationType in setOf(SharingOperationType.UPDATE_MEMBER, SharingOperationType.REMOVE_MEMBER, SharingOperationType.LEAVE, SharingOperationType.CLOUD_DELETE))
+            targetMembershipId?.let { SharingSnapshotValidator.requireUuid(it, "membership ID") }
+            expectedRevision?.let { SharingSnapshotValidator.requireRevision(it, "workspace revision") }
+            val mutationId = idGenerator()
+            sharingDao.upsertOperation(SharingOperationEntity(
+                operation_type = type, workspace_id = state.workspace_id, target_item_id = targetMembershipId,
+                expected_workspace_revision = expectedRevision,
+                delete_mutation_id = mutationId,
+                request_body = requestBody,
+                created_at = System.currentTimeMillis(),
+            ))
+        }
+        sharingDao.getOperation() ?: error("共有操作を保存できませんでした")
+    }
+
+    override suspend fun clearLifecycleOperation(mutationId: String): Result<Unit> = runCatching {
+        database.withTransaction {
+            val op = sharingDao.getOperation() ?: return@withTransaction
+            check(op.delete_mutation_id == mutationId || op.item_mutation_id == mutationId) { "共有操作が変更されました" }
+            sharingDao.deleteOperation()
+        }
+    }
+
+    override suspend fun returnOwnerToLocalOnly(): Result<Unit> = runCatching {
+        database.withTransaction {
+            database.openHelper.writableDatabase.execSQL("UPDATE subscriptions SET server_revision = NULL")
+            database.openHelper.writableDatabase.execSQL("UPDATE categories SET server_revision = NULL")
+            sharingDao.deleteState()
+            sharingDao.deleteMembers()
+            sharingDao.deleteOperation()
+        }
+    }
+
+    override suspend fun resetSharedDataAfterRevocation(): Result<Unit> = runCatching {
+        database.withTransaction {
+            subscriptionDao.deleteAll(); categoryDao.deleteAll(); sharingDao.deleteState(); sharingDao.deleteMembers(); sharingDao.clearOperationAndUploads()
+            categoryDao.insertAll(initialCategories())
+        }
+    }
+
+    private fun initialCategories() = listOf(
+        CategoryEntity("978d58ca-2c53-4b90-864c-fac219ffb756", "動画配信", "#EF5350"),
+        CategoryEntity("9f366b86-c8b8-40de-8a46-d93483a4ac1b", "AIアシスタント", "#9CCC65"),
+    )
 
     override suspend fun beginCrudOperation(
         type: SharingOperationType,
