@@ -143,6 +143,8 @@ internal fun EditScreen(
     onCreateCategory: () -> Unit = {},
     createdCategoryId: String? = null,
     onCreatedCategoryConsumed: () -> Unit = {},
+    onReviewLatest: () -> Unit = {},
+    onDeletedConflict: () -> Unit = onBack,
 ) {
     val presetSelectDescription = stringResource(R.string.preset_select)
     val backDescription = stringResource(R.string.back)
@@ -174,6 +176,8 @@ internal fun EditScreen(
     var categoryError by rememberSaveable(existing?.id) { mutableStateOf<String?>(null) }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     var saveError by rememberSaveable(existing?.id) { mutableStateOf(false) }
+    var conflictError by rememberSaveable(existing?.id) { mutableStateOf(false) }
+    var conflictLatest by remember(existing?.id) { mutableStateOf<com.simplesubscriptionmanager.data.SharingSubscriptionSnapshot?>(null) }
     var saving by remember(existing?.id) { mutableStateOf(false) }
     var focusField by remember { mutableStateOf<String?>(null) }
     val scrollState = rememberScrollState()
@@ -282,6 +286,13 @@ internal fun EditScreen(
                 saving = false
                 if (result.isSuccess) {
                     onSaveSuccess()
+                } else if (result.exceptionOrNull() is com.simplesubscriptionmanager.network.SharingItemConflictException) {
+                    val conflict = result.exceptionOrNull() as com.simplesubscriptionmanager.network.SharingItemConflictException
+                    val latest = (conflict.currentItem as? com.simplesubscriptionmanager.network.SharingConflictItem.Subscription)?.value
+                    if (latest == null) onDeletedConflict() else {
+                        conflictLatest = latest
+                        conflictError = true
+                    }
                 } else {
                     saveError = true
                 }
@@ -320,6 +331,24 @@ internal fun EditScreen(
                     "save_error",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
+            }
+            if (conflictError) {
+                androidx.compose.material3.Text(stringResource(R.string.sharing_item_conflict), color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("edit_conflict"))
+                androidx.compose.material3.TextButton(onClick = {
+                    conflictLatest?.let { latest ->
+                        serviceName = latest.serviceName
+                        amountText = latest.amount.toString()
+                        categoryId = latest.categoryId
+                        cycle = latest.billingCycle.name
+                        currency = latest.currency.name
+                        status = latest.status.name
+                    }
+                    conflictError = false
+                    onReviewLatest()
+                }, modifier = Modifier.testTag("edit_review_latest")) {
+                    androidx.compose.material3.Text(stringResource(R.string.sharing_review_latest))
+                }
             }
             Column(
                 Modifier.weight(1f).verticalScroll(scrollState).padding(horizontal = 24.dp, vertical = 12.dp),

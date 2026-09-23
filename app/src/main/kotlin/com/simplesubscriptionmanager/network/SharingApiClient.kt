@@ -23,6 +23,7 @@ class SharingApiException(
     message: String,
     val statusCode: Int? = null,
     val errorCode: String? = null,
+    internal val responseBody: String? = null,
 ) : Exception(message)
 
 fun interface SharingSnapshotApi {
@@ -168,6 +169,7 @@ class SharingApiClient(
             message = "Sharing API request failed",
             statusCode = response.statusCode,
             errorCode = response.errorCode,
+            responseBody = if (response.errorCode == "ITEM_CONFLICT") response.body else null,
         )
     }
 

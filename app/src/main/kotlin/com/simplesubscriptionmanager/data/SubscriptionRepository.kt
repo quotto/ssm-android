@@ -18,6 +18,8 @@ class SubscriptionRepository(
         this(database.subscriptionDao(), database.categoryDao(), idGenerator)
 
     val subscriptions: Flow<List<Subscription>> = dao.observeAll().map { rows -> rows.mapNotNull { it.toDomain().getOrNull() } }
+
+    suspend fun findEntity(id: String): SubscriptionEntity? = dao.findById(id)
     val categories: Flow<List<String>> = categoryDao?.observeAll()?.map { rows ->
         rows.mapNotNull { it.toDomain().getOrNull()?.name }
     }

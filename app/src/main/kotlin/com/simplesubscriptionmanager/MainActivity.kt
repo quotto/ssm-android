@@ -142,6 +142,8 @@ import com.simplesubscriptionmanager.network.SharingUploadClient
 import com.simplesubscriptionmanager.network.SharingInviteLink
 import com.simplesubscriptionmanager.network.SharingInvitationApiClient
 import com.simplesubscriptionmanager.sync.SharingJoinCoordinator
+import com.simplesubscriptionmanager.sync.SharingCrudCoordinator
+import com.simplesubscriptionmanager.network.SharingCrudApiClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -151,6 +153,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
@@ -202,6 +205,7 @@ class MainActivity : ComponentActivity() {
             ),
             sharingRepository = sharingRepository,
             sharingJoinCoordinator = SharingJoinCoordinator(invitationApi, sharingApi, sharingRepository),
+            sharingCrudCoordinator = SharingCrudCoordinator(SharingCrudApiClient(sharingApi), sharingRepository),
         )
     }
 
@@ -295,6 +299,7 @@ fun SubscriptionManagerApp(
     val syncErrorMessage = stringResource(R.string.preset_sync_error)
     val savedMessage = stringResource(R.string.saved)
     val deletedMessage = stringResource(R.string.deleted)
+    val sharingItemDeletedMessage = stringResource(R.string.sharing_item_deleted)
     LaunchedEffect(state.presetSyncError) {
         if (state.presetSyncError) {
             snackbarHostState.showSnackbar(syncErrorMessage)
@@ -420,10 +425,13 @@ fun SubscriptionManagerApp(
             composable(Destinations.LIST) {
                 ListScreen(
                     state = state,
+                    shared = sharingState.role != null,
+                    onRefresh = viewModel::refreshSharing,
                     onEdit = { id -> navController.navigate("${Destinations.EDIT}/$id") },
                     onAdd = { navController.navigate(Destinations.EDIT) },
                     onDelete = deleteSubscription,
                     onDeleteSuccess = { coroutineScope.launch { snackbarHostState.showSnackbar(deletedMessage) } },
+                    onDeletedConflict = { coroutineScope.launch { snackbarHostState.showSnackbar(sharingItemDeletedMessage) } },
                     onRetryCategories = viewModel::retryCategories,
                 )
             }
@@ -448,6 +456,10 @@ fun SubscriptionManagerApp(
                     onCreateCategory = { navController.navigate(Destinations.CATEGORY_NEW_FROM_EDIT) },
                     createdCategoryId = createdCategoryId,
                     onCreatedCategoryConsumed = { entry.savedStateHandle.remove<String>(Destinations.CREATED_CATEGORY_ID) },
+                    onDeletedConflict = {
+                        navigateToList()
+                        coroutineScope.launch { snackbarHostState.showSnackbar(sharingItemDeletedMessage) }
+                    },
                 )
             }
             composable(
@@ -478,6 +490,10 @@ fun SubscriptionManagerApp(
                         onCreateCategory = { navController.navigate(Destinations.CATEGORY_NEW_FROM_EDIT) },
                         createdCategoryId = createdCategoryId,
                         onCreatedCategoryConsumed = { entry.savedStateHandle.remove<String>(Destinations.CREATED_CATEGORY_ID) },
+                        onDeletedConflict = {
+                            navigateToList()
+                            coroutineScope.launch { snackbarHostState.showSnackbar(sharingItemDeletedMessage) }
+                        },
                     )
                 }
             }
@@ -516,7 +532,10 @@ fun SubscriptionManagerApp(
                     onEdit = { id -> navController.navigate("category/edit/$id") },
                     onDelete = deleteCategory,
                     onDeleted = { coroutineScope.launch { snackbarHostState.showSnackbar(deletedMessage) } },
+                    onDeletedConflict = { coroutineScope.launch { snackbarHostState.showSnackbar(sharingItemDeletedMessage) } },
                     onRetry = viewModel::retryCategories,
+                    shared = sharingState.role != null,
+                    onRefresh = viewModel::refreshSharing,
                 )
             }
             composable(Destinations.CATEGORY_NEW) {
@@ -532,6 +551,10 @@ fun SubscriptionManagerApp(
                         onSave = saveCategory,
                         onSaved = ::navigateToCategory,
                         onBack = { navController.popBackStack() },
+                        onDeletedConflict = {
+                            navigateToCategory()
+                            coroutineScope.launch { snackbarHostState.showSnackbar(sharingItemDeletedMessage) }
+                        },
                     )
                 }
             }
@@ -579,6 +602,10 @@ fun SubscriptionManagerApp(
                         onSave = saveCategory,
                         onSaved = ::navigateToCategory,
                         onBack = { navController.popBackStack() },
+                        onDeletedConflict = {
+                            navigateToCategory()
+                            coroutineScope.launch { snackbarHostState.showSnackbar(sharingItemDeletedMessage) }
+                        },
                     )
                 }
             }
@@ -890,13 +917,16 @@ private fun summaryPeriodAmount(amount: com.simplesubscriptionmanager.domain.Tot
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun ListScreen(
+internal fun ListScreen(
     state: com.simplesubscriptionmanager.ui.MainUiState,
+    shared: Boolean = false,
+    onRefresh: () -> Unit = {},
     onEdit: (String) -> Unit,
     onAdd: () -> Unit,
     onDelete: suspend (Subscription) -> Result<Unit>,
     onDeleteSuccess: () -> Unit,
     onRetryCategories: () -> Unit,
+    onDeletedConflict: () -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var showInactive by rememberSaveable { mutableStateOf(false) }
@@ -906,6 +936,7 @@ private fun ListScreen(
     var pendingDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var deleteError by rememberSaveable { mutableStateOf(false) }
+    var deleteConflict by rememberSaveable { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val addDescription = stringResource(R.string.add_subscription)
     val inactiveDescription = stringResource(R.string.show_inactive)
@@ -952,6 +983,13 @@ private fun ListScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                actions = {
+                    if (shared) {
+                        IconButton(onClick = onRefresh, modifier = Modifier.testTag("subscription_refresh")) {
+                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh_shared_data))
+                        }
+                    }
+                },
             )
         },
         floatingActionButton = {
@@ -1113,6 +1151,7 @@ private fun ListScreen(
                         onRequestDelete = {
                             pendingDeleteId = subscription.id
                             deleteError = false
+                            deleteConflict = false
                         },
                     )
                 }
@@ -1124,6 +1163,8 @@ private fun ListScreen(
             serviceName = subscription.serviceName,
             isDeleting = deleting,
             showError = deleteError,
+            conflict = deleteConflict,
+            onReviewLatest = { pendingDeleteId = null; deleteConflict = false },
             onCancel = {
                 if (!deleting) {
                     pendingDeleteId = null
@@ -1145,9 +1186,19 @@ private fun ListScreen(
                         if (result.isSuccess) {
                             pendingDeleteId = null
                             deleteError = false
+                            deleteConflict = false
                             onDeleteSuccess()
                         } else {
-                            deleteError = true
+                            val conflict = result.exceptionOrNull() as? com.simplesubscriptionmanager.network.SharingItemConflictException
+                            if (conflict != null && conflict.currentItem == null) {
+                                pendingDeleteId = null
+                                deleteConflict = false
+                                deleteError = false
+                                onDeletedConflict()
+                            } else {
+                                deleteConflict = conflict != null
+                                deleteError = !deleteConflict
+                            }
                         }
                     }
                 }
@@ -1375,6 +1426,8 @@ private fun DeleteConfirmationDialog(
     showError: Boolean,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
+    conflict: Boolean = false,
+    onReviewLatest: () -> Unit = onCancel,
 ) {
     val cancelFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -1394,6 +1447,13 @@ private fun DeleteConfirmationDialog(
                         modifier = Modifier.testTag("delete_error"),
                     )
                 }
+                if (conflict) {
+                    Text(stringResource(R.string.sharing_item_conflict), color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("delete_conflict"))
+                    TextButton(onClick = onReviewLatest, modifier = Modifier.testTag("delete_review_latest")) {
+                        Text(stringResource(R.string.sharing_review_latest))
+                    }
+                }
                 if (isDeleting) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.height(20.dp).fillMaxWidth(0.08f), strokeWidth = 2.dp)
@@ -1405,7 +1465,7 @@ private fun DeleteConfirmationDialog(
         confirmButton = {
             TextButton(
                 onClick = onConfirm,
-                enabled = !isDeleting,
+                enabled = !isDeleting && !conflict,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.testTag("delete_confirm"),
             ) {

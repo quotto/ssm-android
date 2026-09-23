@@ -12,16 +12,64 @@ class SharingRepository(
     private val database: AppDatabase,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) : com.simplesubscriptionmanager.sync.SharingSyncStore, com.simplesubscriptionmanager.sync.SharingStartStore,
-    com.simplesubscriptionmanager.sync.SharingJoinStore {
+    com.simplesubscriptionmanager.sync.SharingJoinStore, com.simplesubscriptionmanager.sync.SharingCrudStore {
     private val subscriptionDao = database.subscriptionDao()
     private val categoryDao = database.categoryDao()
     private val sharingDao = database.sharingDao()
 
     override suspend fun currentState(): SharingStateEntity? = sharingDao.getState()
 
+    suspend fun currentCategorySnapshot(id: String): SharingCategorySnapshot? =
+        categoryDao.findAllEntities().firstOrNull { it.id == id }?.toSharingSnapshot()
+
+    suspend fun currentSubscriptionSnapshot(id: String): SharingSubscriptionSnapshot? =
+        subscriptionDao.findById(id)?.toSharingSnapshot()
+
     override suspend fun pendingOperation(): SharingOperationEntity? = sharingDao.getOperation()
 
     override suspend fun pendingJoinOperation(): SharingOperationEntity? = sharingDao.getOperation()
+
+    override suspend fun pendingCrudOperation(): SharingOperationEntity? = sharingDao.getOperation()?.takeIf {
+        it.operation_type.startsWith("CRUD_")
+    }
+
+    override suspend fun beginCrudOperation(
+        type: SharingOperationType,
+        targetItemId: String?,
+        expectedRevision: Long?,
+        requestBody: String,
+    ): Result<SharingOperationEntity> = runCatching {
+        require(type.name.startsWith("CRUD_")) { "CRUD操作ではありません" }
+        targetItemId?.let { SharingSnapshotValidator.requireUuid(it, "item ID") }
+        expectedRevision?.let { SharingSnapshotValidator.requireRevision(it, "expected revision") }
+        require(requestBody.toByteArray(Charsets.UTF_8).size <= 256 * 1024) { "request bodyが大きすぎます" }
+        database.withTransaction {
+            val state = sharingDao.getState() ?: error("共有中ではありません")
+            check(sharingDao.getOperation() == null) { "別の共有操作が進行中です" }
+            sharingDao.upsertOperation(
+                SharingOperationEntity(
+                    operation_type = type.name,
+                    workspace_id = state.workspace_id,
+                    target_item_id = targetItemId,
+                    item_mutation_id = idGenerator(),
+                    expected_item_revision = expectedRevision,
+                    request_body = requestBody,
+                    created_at = System.currentTimeMillis(),
+                ),
+            )
+        }
+        sharingDao.getOperation() ?: error("共有CRUD操作を保存できませんでした")
+    }
+
+    override suspend fun clearCrudOperation(mutationId: String): Result<Unit> = runCatching {
+        database.withTransaction {
+            val operation = sharingDao.getOperation() ?: return@withTransaction
+            check(operation.operation_type.startsWith("CRUD_") && operation.item_mutation_id == mutationId) {
+                "共有CRUD操作が変更されました"
+            }
+            sharingDao.deleteOperation()
+        }
+    }
 
     override suspend fun beginJoin(): Result<SharingOperationEntity> = runCatching {
         database.withTransaction {
@@ -76,6 +124,11 @@ class SharingRepository(
         SharingSnapshotValidator.validate(snapshot).getOrElse { return Result.failure(it) }
         return runCatching {
             database.withTransaction {
+                val currentRevision = sharingDao.getState()?.workspace_revision
+                if (currentRevision != null && snapshot.revision < currentRevision) {
+                    check(!completedOperation) { "CRUD完了後のsnapshotが現在より古いです" }
+                    return@withTransaction
+                }
                 subscriptionDao.deleteAll()
                 categoryDao.deleteAll()
                 categoryDao.insertAll(snapshot.categories.map { category ->

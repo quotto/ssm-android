@@ -129,7 +129,7 @@ class SharingCoordinator(
         if (state.lifecycle_state == SharingLifecycleState.REVOCATION_PENDING.name) {
             return SharingMutationAvailability(false, "共有解除処理が完了するまで操作できません")
         }
-        return SharingMutationAvailability(false, "共有中の変更は共有API対応後まで利用できません")
+        return SharingMutationAvailability(true)
     }
 
     private suspend fun synchronizeOnce(manual: Boolean): SharingSyncResult {

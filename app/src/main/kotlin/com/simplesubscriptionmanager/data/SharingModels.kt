@@ -14,7 +14,18 @@ const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
 
 enum class SharingRole { OWNER, MEMBER }
 enum class SharingLifecycleState { SHARED_OWNER, SHARED_MEMBER, REVOCATION_PENDING }
-enum class SharingOperationType { START_UPLOAD, JOIN, CRUD, LEAVE, CLOUD_DELETE }
+enum class SharingOperationType {
+    START_UPLOAD,
+    JOIN,
+    CRUD_CATEGORY_CREATE,
+    CRUD_CATEGORY_UPDATE,
+    CRUD_CATEGORY_DELETE,
+    CRUD_SUBSCRIPTION_CREATE,
+    CRUD_SUBSCRIPTION_UPDATE,
+    CRUD_SUBSCRIPTION_DELETE,
+    LEAVE,
+    CLOUD_DELETE,
+}
 enum class SharingUploadKind { CATEGORY, SUBSCRIPTION }
 enum class SharingUploadChunkState { PENDING, SENDING, ACCEPTED }
 

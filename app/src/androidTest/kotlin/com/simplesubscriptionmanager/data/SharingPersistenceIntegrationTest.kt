@@ -78,6 +78,44 @@ class SharingPersistenceIntegrationTest {
     }
 
     @Test
+    fun olderSnapshotCannotOverwriteNewerStateOrCompletePendingCrud() = runBlocking {
+        val repository = SharingRepository(database) { "11111111-1111-4111-8111-111111111111" }
+        val base = SharingWorkspaceSnapshot(
+            id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            revision = 3,
+            role = SharingRole.OWNER,
+            members = listOf(SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER)),
+            categories = emptyList(),
+            subscriptions = listOf(
+                SharingSubscriptionSnapshot(
+                    id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                    serviceName = "最新版", billingCycle = BillingCycle.MONTHLY, amount = 100,
+                    currency = Currency.JPY, revision = 3, createdAt = 1, updatedAt = 3,
+                ),
+            ),
+        )
+        assertTrue(repository.applySnapshot(base).isSuccess)
+
+        val older = base.copy(
+            revision = 2,
+            subscriptions = listOf(base.subscriptions.single().copy(serviceName = "旧版", revision = 2, updatedAt = 2)),
+        )
+        assertTrue(repository.applySnapshot(older).isSuccess)
+        assertEquals("最新版", database.subscriptionDao().findAllEntities().single().service_name)
+        assertEquals(3L, repository.currentState()?.workspace_revision)
+
+        assertTrue(repository.beginCrudOperation(
+            SharingOperationType.CRUD_SUBSCRIPTION_UPDATE,
+            base.subscriptions.single().id,
+            3,
+            "{}",
+        ).isSuccess)
+        assertTrue(repository.applySnapshot(older, completedOperation = true).isFailure)
+        assertNotNull(repository.pendingCrudOperation())
+        assertEquals("最新版", database.subscriptionDao().findAllEntities().single().service_name)
+    }
+
+    @Test
     fun validSnapshotWriteFailureRollsBackAllTablesAndPendingOperation() = runBlocking {
         val oldCategory = database.categoryDao().findByName("動画配信")!!
         assertTrue(SubscriptionRepository(database).add(
@@ -272,5 +310,39 @@ class SharingPersistenceIntegrationTest {
         assertEquals(1, results.count { it.isSuccess })
         assertEquals(1, results.count { it.isFailure })
         assertEquals(MAX_SHARED_SUBSCRIPTIONS, subscriptionDao.count())
+    }
+
+    @Test
+    fun crudOperationIsPersistedBeforeSendAndClearedOnlyWithSnapshot() = runBlocking {
+        val repository = SharingRepository(database) { "00000000-0000-4000-8000-000000000020" }
+        val snapshot = SharingWorkspaceSnapshot(
+            id = "00000000-0000-4000-8000-000000000010",
+            revision = 3,
+            role = SharingRole.OWNER,
+            members = listOf(SharingMemberSnapshot("00000000-0000-4000-8000-000000000011", SharingRole.OWNER)),
+            categories = listOf(SharingCategorySnapshot("00000000-0000-4000-8000-000000000030", "Food", "#EF5350", 2, 1, 2)),
+            subscriptions = emptyList(),
+        )
+        assertTrue(repository.applySnapshot(snapshot).isSuccess)
+
+        val body = "{\"expectedRevision\":2,\"name\":\"Meals\",\"color\":\"#EF5350\"}"
+        val operation = repository.beginCrudOperation(
+            SharingOperationType.CRUD_CATEGORY_UPDATE,
+            "00000000-0000-4000-8000-000000000030",
+            2,
+            body,
+        ).getOrThrow()
+        assertEquals(body, operation.request_body)
+        assertEquals(2L, operation.expected_item_revision)
+        assertEquals("00000000-0000-4000-8000-000000000020", operation.item_mutation_id)
+        assertEquals(operation, repository.pendingCrudOperation())
+
+        val updated = snapshot.copy(
+            revision = 4,
+            categories = listOf(snapshot.categories.single().copy(name = "Meals", revision = 3, updatedAt = 3)),
+        )
+        assertTrue(repository.applySnapshot(updated, completedOperation = true).isSuccess)
+        assertNull(repository.pendingCrudOperation())
+        assertEquals("Meals", repository.currentCategorySnapshot("00000000-0000-4000-8000-000000000030")?.name)
     }
 }

@@ -20,11 +20,18 @@ import com.simplesubscriptionmanager.sync.PresetSyncRunner
 import com.simplesubscriptionmanager.sync.SharingCoordinator
 import com.simplesubscriptionmanager.sync.SharingStartCoordinator
 import com.simplesubscriptionmanager.sync.SharingJoinCoordinator
+import com.simplesubscriptionmanager.sync.SharingCrudCoordinator
 import com.simplesubscriptionmanager.sync.SharingConsent
 import com.simplesubscriptionmanager.data.SharingRepository
 import com.simplesubscriptionmanager.data.SharingRole
 import com.simplesubscriptionmanager.data.SharingOperationType
+import com.simplesubscriptionmanager.data.SharingCategorySnapshot
+import com.simplesubscriptionmanager.data.SharingSubscriptionSnapshot
 import com.simplesubscriptionmanager.network.SharingApiException
+import com.simplesubscriptionmanager.network.SharingItemConflictException
+import com.simplesubscriptionmanager.domain.validateCategory
+import com.simplesubscriptionmanager.domain.validateSubscription
+import java.util.UUID
 import com.simplesubscriptionmanager.network.SharingInvitationPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -66,6 +73,7 @@ class MainViewModel(
     private val sharingStartCoordinator: SharingStartCoordinator? = null,
     private val sharingRepository: SharingRepository? = null,
     private val sharingJoinCoordinator: SharingJoinCoordinator? = null,
+    private val sharingCrudCoordinator: SharingCrudCoordinator? = null,
 ) : ViewModel() {
     private val _inviteToken = MutableStateFlow<String?>(null)
     val inviteToken: StateFlow<String?> = _inviteToken
@@ -185,12 +193,11 @@ class MainViewModel(
                 if (synchronizer.synchronize().isFailure) presetSyncError.value = true
             }
         }
-        sharingCoordinator?.let { coordinator ->
-            viewModelScope.launch { coordinator.startup() }
-        }
         viewModelScope.launch {
             refreshSharingStatus()
             sharingJoinCoordinator?.recover()
+            sharingCrudCoordinator?.recover()
+            sharingCoordinator?.startup()
             refreshSharingStatus()
             if (_sharingUiState.value.pendingOperationType == SharingOperationType.START_UPLOAD) {
                 preferencesRepository.latestSharingConsent()?.let { consent ->
@@ -213,7 +220,10 @@ class MainViewModel(
 
     fun refreshSharing() {
         sharingCoordinator?.let { coordinator ->
-            viewModelScope.launch { coordinator.manualRefresh() }
+            viewModelScope.launch {
+                val recovered = recoverPendingCrud()
+                if (recovered.isSuccess) coordinator.manualRefresh()
+            }
         }
     }
 
@@ -250,6 +260,7 @@ class MainViewModel(
     }
 
     suspend fun save(subscription: Subscription): Result<Unit> {
+        if (sharingRepository?.currentState() != null) return saveSharedSubscription(subscription)
         sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
         return afterLocalMutation(
             if (subscription.id.isBlank()) subscriptionsRepository.add(subscription) else subscriptionsRepository.update(subscription),
@@ -257,6 +268,7 @@ class MainViewModel(
     }
 
     suspend fun saveWithCategory(subscription: Subscription, category: Category?): Result<Unit> {
+        if (sharingRepository?.currentState() != null) return saveSharedSubscription(subscription.copy(categoryId = category?.id))
         sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
         return afterLocalMutation(
             if (subscription.id.isBlank()) {
@@ -268,6 +280,30 @@ class MainViewModel(
     }
 
     suspend fun saveCategory(category: Category): Result<Category> {
+        if (sharingRepository?.currentState() != null) {
+            val coordinator = sharingCrudCoordinator ?: return Result.failure(IllegalStateException("共有カテゴリを保存できません"))
+            val recovery = recoverPendingCrud()
+            if (recovery.isFailure) return Result.failure(requireNotNull(recovery.exceptionOrNull()))
+            if (recovery.getOrThrow()) return Result.failure(previousCrudCompleted())
+            sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
+            val normalized = validateCategory(category).getOrElse { return Result.failure(it) }
+            val old = if (category.id.isBlank()) null else {
+                categoryRepository?.findEntity(category.id)
+                    ?: return Result.failure(IllegalStateException("カテゴリの最新版を確認してください"))
+            }
+            val now = System.currentTimeMillis()
+            val value = SharingCategorySnapshot(
+                id = old?.id ?: UUID.randomUUID().toString(),
+                name = normalized.name,
+                color = normalized.color,
+                revision = old?.server_revision ?: 1,
+                createdAt = old?.created_at ?: now,
+                updatedAt = now,
+            )
+            return sharedResult(if (old == null) coordinator.createCategory(value)
+                else coordinator.updateCategory(value, old.server_revision ?: return Result.failure(IllegalStateException("カテゴリのrevisionがありません"))))
+                .map { normalized.copy(id = value.id) }
+        }
         sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
         val repository = categoryRepository
             ?: return Result.failure(IllegalStateException("カテゴリを保存できません"))
@@ -279,6 +315,17 @@ class MainViewModel(
     }
 
     suspend fun deleteCategory(category: Category): Result<Unit> {
+        if (sharingRepository?.currentState() != null) {
+            val recovery = recoverPendingCrud()
+            if (recovery.isFailure) return Result.failure(requireNotNull(recovery.exceptionOrNull()))
+            if (recovery.getOrThrow()) return Result.failure(previousCrudCompleted())
+            sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
+            val old = categoryRepository?.findEntity(category.id)
+                ?: return Result.failure(IllegalStateException("カテゴリの最新版を確認してください"))
+            val revision = old.server_revision ?: return Result.failure(IllegalStateException("カテゴリのrevisionがありません"))
+            val coordinator = sharingCrudCoordinator ?: return Result.failure(IllegalStateException("共有カテゴリを削除できません"))
+            return sharedResult(coordinator.deleteCategory(category.id, revision))
+        }
         sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
         val repository = categoryRepository
             ?: return Result.failure(IllegalStateException("カテゴリを削除できません"))
@@ -286,6 +333,17 @@ class MainViewModel(
     }
 
     suspend fun delete(subscription: Subscription): Result<Unit> = try {
+        if (sharingRepository?.currentState() != null) {
+            val recovery = recoverPendingCrud()
+            if (recovery.isFailure) return Result.failure(requireNotNull(recovery.exceptionOrNull()))
+            if (recovery.getOrThrow()) return Result.failure(previousCrudCompleted())
+            sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
+            val old = subscriptionsRepository.findEntity(subscription.id)
+                ?: return Result.failure(IllegalStateException("登録の最新版を確認してください"))
+            val revision = old.server_revision ?: return Result.failure(IllegalStateException("登録のrevisionがありません"))
+            val coordinator = sharingCrudCoordinator ?: return Result.failure(IllegalStateException("共有登録を削除できません"))
+            return sharedResult(coordinator.deleteSubscription(subscription.id, revision))
+        }
         sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
         subscriptionsRepository.delete(subscription)
         afterLocalMutation(Result.success(Unit))
@@ -321,10 +379,60 @@ class MainViewModel(
         return result
     }
 
+    private suspend fun saveSharedSubscription(subscription: Subscription): Result<Unit> {
+        val recovery = recoverPendingCrud()
+        if (recovery.isFailure) return Result.failure(requireNotNull(recovery.exceptionOrNull()))
+        if (recovery.getOrThrow()) return Result.failure(previousCrudCompleted())
+        sharingMutationBlockReason()?.let { return Result.failure(IllegalStateException(it)) }
+        val coordinator = sharingCrudCoordinator ?: return Result.failure(IllegalStateException("共有登録を保存できません"))
+        val normalized = validateSubscription(subscription).getOrElse { return Result.failure(it) }
+        val old = if (subscription.id.isBlank()) null else {
+            subscriptionsRepository.findEntity(subscription.id)
+                ?: return Result.failure(IllegalStateException("登録の最新版を確認してください"))
+        }
+        val now = System.currentTimeMillis()
+        val value = SharingSubscriptionSnapshot(
+            id = old?.id ?: UUID.randomUUID().toString(),
+            serviceName = normalized.serviceName,
+            billingCycle = normalized.billingCycle,
+            amount = normalized.amount,
+            currency = normalized.currency,
+            categoryId = normalized.categoryId,
+            status = normalized.status,
+            revision = old?.server_revision ?: 1,
+            createdAt = old?.created_at ?: now,
+            updatedAt = now,
+        )
+        return sharedResult(if (old == null) coordinator.createSubscription(value)
+            else coordinator.updateSubscription(value, old.server_revision ?: return Result.failure(IllegalStateException("登録のrevisionがありません"))))
+    }
+
+    private suspend fun sharedResult(result: Result<Unit>): Result<Unit> {
+        refreshSharingStatus()
+        if (result.exceptionOrNull() is SharingItemConflictException) sharingCoordinator?.manualRefresh()
+        return result
+    }
+
     private suspend fun sharingMutationBlockReason(): String? {
         if (sharingRepository?.pendingOperation() != null) return "共有操作の完了まで変更できません"
         return sharingCoordinator?.canMutate()?.takeUnless { it.allowed }?.reason
     }
+
+    /** 通信失敗後は新しい入力で上書きせず、永続化済みのCRUDを同一内容で完了させる。 */
+    private suspend fun recoverPendingCrud(): Result<Boolean> {
+        val repository = sharingRepository ?: return Result.success(false)
+        val pending = repository.pendingOperation()?.operation_type?.startsWith("CRUD_") == true
+        if (!pending) return Result.success(false)
+        val coordinator = sharingCrudCoordinator
+            ?: return Result.failure(IllegalStateException("共有操作を再開できません"))
+        val result = coordinator.recover()
+        refreshSharingStatus()
+        return result.map { true }
+    }
+
+    private fun previousCrudCompleted() = IllegalStateException(
+        "前の共有操作を完了しました。最新版を確認して、もう一度操作してください",
+    )
 
     companion object {
         fun factory(
@@ -337,6 +445,7 @@ class MainViewModel(
             sharingStartCoordinator: SharingStartCoordinator? = null,
             sharingRepository: SharingRepository? = null,
             sharingJoinCoordinator: SharingJoinCoordinator? = null,
+            sharingCrudCoordinator: SharingCrudCoordinator? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = MainViewModel(
@@ -349,6 +458,7 @@ class MainViewModel(
                 sharingStartCoordinator,
                 sharingRepository,
                 sharingJoinCoordinator,
+                sharingCrudCoordinator,
             ) as T
         }
     }

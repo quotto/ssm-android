@@ -12,6 +12,8 @@ class CategoryRepository(
     private val dao: CategoryDao,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) {
+    suspend fun findEntity(id: String): CategoryEntity? = dao.findAllEntities().firstOrNull { it.id == id }
+
     val categories: Flow<List<Category>> = dao.observeAll().map { rows ->
         rows.mapNotNull { it.toDomain().getOrNull() }
     }

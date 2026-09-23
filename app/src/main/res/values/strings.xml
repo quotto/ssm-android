@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="refresh_shared_data">共有データを更新</string>
+    <string name="sharing_item_conflict">他の端末で変更されました。最新版を確認してください。</string>
+    <string name="sharing_item_deleted">この項目は削除されています。</string>
+    <string name="sharing_review_latest">最新版を確認</string>
     <string name="app_name">サブスクリプション管理</string>
     <string name="tab_summary">サマリー</string>
     <string name="tab_list">一覧</string>

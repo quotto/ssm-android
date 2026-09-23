@@ -1,6 +1,7 @@
 package com.simplesubscriptionmanager
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -56,6 +57,74 @@ class CategoryManagementScreenTest {
         val fab = composeRule.onNodeWithTag("category_add").fetchSemanticsNode()
         assertEquals("circle", fab.config[UiDesignSemantics.Shape])
         assertEquals(8, fab.config[UiDesignSemantics.VerticalOffsetDp])
+    }
+
+    @Test
+    fun sharedCategoryListProvidesManualRefresh() {
+        var refreshes = 0
+        composeRule.setContent {
+            SubscriptionManagerTheme {
+                CategoryManagementScreen(
+                    categories, true, false, {}, {}, { Result.success(Unit) }, {}, {},
+                    shared = true,
+                    onRefresh = { refreshes++ },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("category_refresh").assertIsDisplayed().performClick()
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun conflictKeepsEditedCategoryAndOffersLatestVersion() {
+        var reviewed = false
+        composeRule.setContent {
+            SubscriptionManagerTheme {
+                CategoryEditorScreen(
+                    existing = categories.first(), categories = categories,
+                    onSave = {
+                        Result.failure(com.simplesubscriptionmanager.network.SharingItemConflictException(
+                            com.simplesubscriptionmanager.network.SharingConflictItem.Category(
+                                com.simplesubscriptionmanager.data.SharingCategorySnapshot(
+                                    id = "123e4567-e89b-42d3-a456-426614174000",
+                                    name = "最新版", color = "#EF5350", createdAt = 1, updatedAt = 2,
+                                ),
+                            ),
+                        ))
+                    },
+                    onSaved = {}, onBack = {}, onReviewLatest = { reviewed = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("category_editor_name").performTextInput("変更")
+        composeRule.onNodeWithTag("category_editor_save").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("category_conflict").assertIsDisplayed()
+        composeRule.onNodeWithTag("category_editor_name").assertTextContains("変更", substring = true)
+        composeRule.onNodeWithTag("category_review_latest").performClick()
+        assertTrue(reviewed)
+        composeRule.onNodeWithTag("category_editor_name").assertTextContains("最新版")
+    }
+
+    @Test
+    fun deletedConflictReturnsFromEditor() {
+        var deleted = false
+        composeRule.setContent {
+            SubscriptionManagerTheme {
+                CategoryEditorScreen(
+                    existing = categories.first(), categories = categories,
+                    onSave = { Result.failure(com.simplesubscriptionmanager.network.SharingItemConflictException(null)) },
+                    onSaved = {}, onBack = {}, onDeletedConflict = { deleted = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("category_editor_name").performTextInput("変更")
+        composeRule.onNodeWithTag("category_editor_save").performClick()
+        composeRule.waitForIdle()
+        assertTrue(deleted)
     }
 
     @Test
