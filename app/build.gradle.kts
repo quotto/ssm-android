@@ -48,21 +48,28 @@ val configuredProductionApiBaseUrl = configuredValue("productionApiBaseUrl", "PR
 val productionApiBaseUrl = configuredProductionApiBaseUrl ?: "https://production.invalid"
 val sharingTermsUrl = configuredValue("sharingTermsUrl", "SHARING_TERMS_URL").orEmpty()
 val sharingPrivacyUrl = configuredValue("sharingPrivacyUrl", "SHARING_PRIVACY_URL").orEmpty()
-val sharingLinkBaseUrl = configuredValue("sharingLinkBaseUrl", "SHARING_LINK_BASE_URL").orEmpty()
+val stagingSharingLinkBaseUrl = configuredValue("stagingSharingLinkBaseUrl", "STAGING_SHARING_LINK_BASE_URL").orEmpty()
+val productionSharingLinkBaseUrl = configuredValue("productionSharingLinkBaseUrl", "PRODUCTION_SHARING_LINK_BASE_URL").orEmpty()
 fun requirePolicyUrl(url: String, name: String) {
     val parsed = URI(url)
     require(parsed.scheme == "https" && !parsed.host.isNullOrBlank() && parsed.userInfo == null) { "$name must be an HTTPS URL" }
 }
 requirePolicyUrl(sharingTermsUrl, "sharingTermsUrl")
 requirePolicyUrl(sharingPrivacyUrl, "sharingPrivacyUrl")
-requirePolicyUrl(sharingLinkBaseUrl, "sharingLinkBaseUrl")
-val sharingLinkUri = URI(sharingLinkBaseUrl)
-require(sharingLinkUri.path.isNullOrEmpty() || sharingLinkUri.path == "/") { "sharingLinkBaseUrl must be an origin" }
-require(sharingLinkUri.query == null && sharingLinkUri.fragment == null && sharingLinkUri.port == -1) { "sharingLinkBaseUrl must be an origin" }
-val sharingLinkHost = requireNotNull(sharingLinkUri.host)
-require(sharingLinkHost != URI(stagingApiBaseUrl).host && sharingLinkHost != URI(productionApiBaseUrl).host) {
-    "sharingLinkBaseUrl must use a separate hostname"
+fun requireSharingLinkHost(url: String, name: String): String {
+    requirePolicyUrl(url, name)
+    val parsed = URI(url)
+    require(parsed.path.isNullOrEmpty() || parsed.path == "/") { "$name must be an origin" }
+    require(parsed.query == null && parsed.fragment == null && parsed.port == -1) { "$name must be an origin" }
+    return requireNotNull(parsed.host)
 }
+val stagingSharingLinkHost = requireSharingLinkHost(stagingSharingLinkBaseUrl, "stagingSharingLinkBaseUrl")
+val productionSharingLinkHost = requireSharingLinkHost(productionSharingLinkBaseUrl, "productionSharingLinkBaseUrl")
+val apiHosts = setOf(URI(stagingApiBaseUrl).host, URI(productionApiBaseUrl).host)
+require(stagingSharingLinkHost !in apiHosts && productionSharingLinkHost !in apiHosts) {
+    "sharing link URLs must use hostnames separate from API hostnames"
+}
+require(stagingSharingLinkHost != productionSharingLinkHost) { "staging and production sharing link hostnames must differ" }
 val uploadKeystorePath = configuredValue("androidUploadKeystorePath", "ANDROID_UPLOAD_KEYSTORE_PATH")
 val uploadKeyAlias = configuredValue("androidUploadKeyAlias", "ANDROID_UPLOAD_KEY_ALIAS")
 val uploadKeystorePassword = configuredValue("androidUploadKeystorePassword", "ANDROID_UPLOAD_KEYSTORE_PASSWORD")
@@ -84,8 +91,8 @@ if (productionGate) {
     require(URI(sharingTermsUrl).host != "example.com" && URI(sharingPrivacyUrl).host != "example.com") {
         "productionGate requires real sharing policy URLs"
     }
-    require(!sharingLinkHost.endsWith(".invalid") && !sharingLinkHost.endsWith(".test")) {
-        "productionGate requires a real sharing link hostname"
+    require(listOf(stagingSharingLinkHost, productionSharingLinkHost).none { it.endsWith(".invalid") || it.endsWith(".test") }) {
+        "productionGate requires real sharing link hostnames"
     }
 }
 gradle.taskGraph.whenReady {
@@ -121,16 +128,16 @@ android {
             buildConfigField("String", "API_BASE_URL", "\"$stagingApiBaseUrl\"")
             buildConfigField("String", "SHARING_TERMS_URL", "\"$sharingTermsUrl\"")
             buildConfigField("String", "SHARING_PRIVACY_URL", "\"$sharingPrivacyUrl\"")
-            buildConfigField("String", "SHARING_LINK_HOST", "\"$sharingLinkHost\"")
-            manifestPlaceholders["sharingLinkHost"] = sharingLinkHost
+            buildConfigField("String", "SHARING_LINK_HOST", "\"$stagingSharingLinkHost\"")
+            manifestPlaceholders["sharingLinkHost"] = stagingSharingLinkHost
         }
         create("production") {
             dimension = "environment"
             buildConfigField("String", "API_BASE_URL", "\"${productionApiBaseUrl.orEmpty()}\"")
             buildConfigField("String", "SHARING_TERMS_URL", "\"$sharingTermsUrl\"")
             buildConfigField("String", "SHARING_PRIVACY_URL", "\"$sharingPrivacyUrl\"")
-            buildConfigField("String", "SHARING_LINK_HOST", "\"$sharingLinkHost\"")
-            manifestPlaceholders["sharingLinkHost"] = sharingLinkHost
+            buildConfigField("String", "SHARING_LINK_HOST", "\"$productionSharingLinkHost\"")
+            manifestPlaceholders["sharingLinkHost"] = productionSharingLinkHost
         }
     }
 
