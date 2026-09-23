@@ -65,10 +65,6 @@ fun requireSharingLinkHost(url: String, name: String): String {
 }
 val stagingSharingLinkHost = requireSharingLinkHost(stagingSharingLinkBaseUrl, "stagingSharingLinkBaseUrl")
 val productionSharingLinkHost = requireSharingLinkHost(productionSharingLinkBaseUrl, "productionSharingLinkBaseUrl")
-val apiHosts = setOf(URI(stagingApiBaseUrl).host, URI(productionApiBaseUrl).host)
-require(stagingSharingLinkHost !in apiHosts && productionSharingLinkHost !in apiHosts) {
-    "sharing link URLs must use hostnames separate from API hostnames"
-}
 require(stagingSharingLinkHost != productionSharingLinkHost) { "staging and production sharing link hostnames must differ" }
 val uploadKeystorePath = configuredValue("androidUploadKeystorePath", "ANDROID_UPLOAD_KEYSTORE_PATH")
 val uploadKeyAlias = configuredValue("androidUploadKeyAlias", "ANDROID_UPLOAD_KEY_ALIAS")

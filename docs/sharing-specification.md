@@ -119,7 +119,7 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 
 招待確認・参加時の`WORKSPACE_FULL`は満員として表示する。現行APIが期限切れ・使用済み・無効を共通の`INVITATION_UNAVAILABLE`で返す間は、判別不能な理由を推測せず「この招待は利用できません」と表示する。acceptで同エラーを受けた場合は、応答喪失後に招待が消費済みとなった可能性があるためworkspaceを照会し、MEMBER snapshotを取得できれば参加を完了する。`NOT_FOUND`で未所属を確認できた場合だけJOIN回復情報を破棄し、通信失敗時は維持する。理由別表示はServer API契約で識別可能になった後に行う。
 
-App Linksのhostnameは環境別に、Gradle property `stagingSharingLinkBaseUrl` / `productionSharingLinkBaseUrl` または環境変数 `STAGING_SHARING_LINK_BASE_URL` / `PRODUCTION_SHARING_LINK_BASE_URL` でビルド時に注入する。stagingは`https://d1il8nd4f9prh3.cloudfront.net`、productionは`https://d2u76v3zopw22t.cloudfront.net`を使用する。HTTPS originのみを受け付け、環境間およびAPI hostnameとは分離する。manifestは各flavorへ注入されたhostnameの`/invite/*`だけを`autoVerify`対象とし、アプリ側はquery・fragment・userinfo・追加path・不正tokenを拒否する。Android API 31以上の`DomainVerificationManager`でhostnameが`DOMAIN_STATE_VERIFIED`、かつリンク処理が許可されている場合だけ招待tokenを受け取る。実際のverified状態と署名fingerprintの一致はServer #64と配布環境で検証する。[Android公式（2026-09-22確認）](https://developer.android.com/reference/android/content/pm/verify/domain/DomainVerificationUserState)。
+App Linksのhostnameは環境別に、Gradle property `stagingSharingLinkBaseUrl` / `productionSharingLinkBaseUrl` または環境変数 `STAGING_SHARING_LINK_BASE_URL` / `PRODUCTION_SHARING_LINK_BASE_URL` でビルド時に注入する。stagingは`https://ssm-stg.wackwack.net`、productionは`https://ssm.wackwack.net`を使用する。HTTPS originのみを受け付け、stagingとproductionのhostnameは分離する。APIとApp Linksは同じ環境別hostnameを使用できる。manifestは各flavorへ注入されたhostnameの`/invite/*`だけを`autoVerify`対象とし、アプリ側はquery・fragment・userinfo・追加path・不正tokenを拒否する。Android API 31以上の`DomainVerificationManager`でhostnameが`DOMAIN_STATE_VERIFIED`、かつリンク処理が許可されている場合だけ招待tokenを受け取る。実際のverified状態と署名fingerprintの一致はServer #64と配布環境で検証する。stagingの`/.well-known/assetlinks.json`は2026-09-24にHTTP 200、`application/json`、package `com.simplesubscriptionmanager.staging`として配信を確認した。[Android公式（2026-09-22確認）](https://developer.android.com/reference/android/content/pm/verify/domain/DomainVerificationUserState)。
 
 ### 7.3 共有開始
 
@@ -244,7 +244,7 @@ Activityは受領URIのscheme、host、path形式、token形式を検証する�
 ## 11. ビルド設定と依存関係
 
 - `SHARING_TERMS_URL`と`SHARING_PRIVACY_URL`をGradle propertyまたは環境変数からBuildConfigへ注入する。現時点では外部注入されたダミーHTTPS URLを許容し、そのまま外部ページへ遷移する。
-- App Links hostも環境別設定から注入し、stagingとproductionで異なる、各API base URLから独立したHTTPSホストを必須とする。
+- App Links hostも環境別設定から注入し、stagingとproductionで異なるHTTPSホストを必須とする。各環境ではAPI base URLと同じhostnameを使用できる。
 - ZXing CoreをQR生成に限定して追加する。カメラ権限、QR読取、履歴保存は追加しない。
 - 現段階では外部注入されたダミーHTTPS URLでもビルド可能とし、そのページへ通常どおり遷移する。
 

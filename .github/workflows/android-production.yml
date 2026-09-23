@@ -76,8 +76,8 @@ jobs:
               link = urlparse(os.environ[name])
               if link.scheme != "https" or not link.hostname or link.path not in ("", "/") or link.query or link.fragment or link.port is not None:
                   raise SystemExit(f"invalid {name}")
-              if link.hostname in (urlparse(production).hostname, urlparse(staging).hostname) or link.hostname.endswith((".invalid", ".test")):
-                  raise SystemExit(f"{name} hostname must be separate and real")
+              if link.hostname.endswith((".invalid", ".test")):
+                  raise SystemExit(f"{name} hostname must be real")
               links.append(link.hostname)
           if links[0] == links[1]:
               raise SystemExit("staging and production sharing link hostnames must differ")
