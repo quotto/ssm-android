@@ -12,6 +12,9 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -144,6 +147,9 @@ class SharingScreenTest {
         compose.onNodeWithTag("sharing_member_card_${member.membership_id}").assertIsDisplayed()
         compose.onNodeWithText("オーナー").assertIsDisplayed()
         compose.onNodeWithText("メンバー").assertIsDisplayed()
+        compose.onNodeWithText("+新規招待").assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("参加者名を変更", useUnmergedTree = true).assertCountEquals(2)
+        compose.onAllNodesWithContentDescription("メンバーを削除", useUnmergedTree = true).assertCountEquals(1)
         compose.onNodeWithTag("sharing_edit_member_${owner.membership_id}").performClick()
         compose.onNodeWithTag("sharing_remove_member_${owner.membership_id}").assertDoesNotExist()
         compose.onNodeWithTag("sharing_member_label_input").performTextInput("更新")
@@ -196,9 +202,16 @@ class SharingScreenTest {
             }
         }
         compose.onNodeWithTag("sharing_create_invitation").performClick()
+        compose.onNodeWithText("新規招待").assertIsDisplayed()
         compose.onNodeWithTag("sharing_invitation_label").performTextInput("家族")
+        compose.onNodeWithText("招待URLを作成").assertIsDisplayed()
         compose.onNodeWithTag("sharing_invitation_confirm").performClick()
         compose.onNodeWithTag("sharing_invitation_result").assertIsDisplayed()
+        compose.onNodeWithText("新規招待").assertIsDisplayed()
+        compose.onNodeWithText("以下のリンクまたはQRコードから参加できます").assertIsDisplayed()
+        compose.onNodeWithContentDescription("24時間・1回限りの招待QRコード").assertDoesNotExist()
+        compose.onNodeWithTag("sharing_show_qr").performClick()
+        compose.onNodeWithContentDescription("24時間・1回限りの招待QRコード").assertIsDisplayed()
         compose.onNode(hasText("有効期限:", substring = true)).assertIsDisplayed()
     }
 
@@ -226,5 +239,30 @@ class SharingScreenTest {
         compose.onNodeWithText("😀").assertIsDisplayed()
         compose.onNodeWithTag("sharing_edit_member_$ownerId").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("sharing_remove_member_$memberId").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun invitationResultRemainsReachableWithTwoHundredPercentText() {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                SubscriptionManagerTheme {
+                    SharingScreen(
+                        state = MainViewModel.SharingUiState(
+                            role = SharingRole.OWNER,
+                            members = listOf(SharingMemberEntity("00000000-0000-4000-8000-000000000001", "OWNER", "自分")),
+                            invitation = com.simplesubscriptionmanager.network.SharingInvitationCreated(
+                                "https://example.test/invite",
+                                1_786_838_400_000,
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("sharing_show_qr").performClick()
+        compose.onNode(hasText("有効期限:", substring = true)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("閉じる").assertIsDisplayed()
     }
 }

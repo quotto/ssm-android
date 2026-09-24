@@ -6,9 +6,11 @@
     <string name="sharing_remove_member">メンバーを削除</string>
     <string name="sharing_edit_member">参加者名を変更</string>
     <string name="sharing_remove_member_message">このメンバーのアクセス権を直ちに失効します。共有データは保持されます。</string>
-    <string name="sharing_create_invitation">招待を作成</string>
+    <string name="sharing_create_invitation">+新規招待</string>
+    <string name="sharing_new_invitation">新規招待</string>
+    <string name="sharing_invitation_description">以下のリンクまたはQRコードから参加できます</string>
     <string name="sharing_invitation_label">参加者名</string>
-    <string name="sharing_create">作成</string>
+    <string name="sharing_create">招待URLを作成</string>
     <string name="sharing_invitation_created">招待を作成しました</string>
     <string name="sharing_invitation_once">このリンクは24時間有効で、1回だけ使用できます。</string>
     <string name="sharing_copy_link">リンクをコピー</string>

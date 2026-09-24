@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,6 +30,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
@@ -52,6 +55,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Delete
 import com.simplesubscriptionmanager.data.SharingRole
 import com.simplesubscriptionmanager.data.SharingOperationType
 import com.simplesubscriptionmanager.network.SharingInvitationCreated
@@ -167,13 +174,16 @@ private fun OwnerSharingContent(
     Button(
         onClick = { inviteDialog = true },
         enabled = state.members.size < 3 && !state.busy && state.mutationBlockedReason == null,
-        modifier = Modifier.testTag("sharing_create_invitation"),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 48.dp).testTag("sharing_create_invitation"),
     ) { Text(stringResource(if (state.members.size < 3) R.string.sharing_create_invitation else R.string.invite_workspace_full)) }
-    TextButton(onClick = { scope.launch { if (onPrepareCloudDelete().isSuccess) cloudDialog = true } },
+    Button(onClick = { scope.launch { if (onPrepareCloudDelete().isSuccess) cloudDialog = true } },
         enabled = !state.busy && state.mutationBlockedReason == null,
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        modifier = Modifier.testTag("sharing_delete_cloud")) {
-        Text(stringResource(R.string.sharing_delete_all), color = MaterialTheme.colorScheme.error)
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.error),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 48.dp).testTag("sharing_delete_cloud")) {
+        Text(stringResource(R.string.sharing_delete_all))
     }
     state.error?.let { LifecycleError(it) }
     state.mutationBlockedReason?.let { LifecycleError(it) }
@@ -236,54 +246,49 @@ private fun MemberCards(
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             ) {
-                Column(
+                Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(avatarColors[index % avatarColors.size].first, CircleShape)
+                            .testTag("sharing_member_avatar_${member.membership_id}"),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .background(avatarColors[index % avatarColors.size].first, CircleShape)
-                                .testTag("sharing_member_avatar_${member.membership_id}"),
-                            contentAlignment = Alignment.Center,
+                        Text(
+                            String(Character.toChars(name.codePointAt(0))),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = avatarColors[index % avatarColors.size].second,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(name, style = MaterialTheme.typography.bodyLarge)
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.primaryContainer,
                         ) {
                             Text(
-                                String(Character.toChars(name.codePointAt(0))),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = avatarColors[index % avatarColors.size].second,
+                                stringResource(if (member.role == SharingRole.OWNER.name) R.string.sharing_owner_label else R.string.sharing_member_label),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(name, style = MaterialTheme.typography.bodyLarge)
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                            ) {
-                                Text(
-                                    stringResource(if (member.role == SharingRole.OWNER.name) R.string.sharing_owner_label else R.string.sharing_member_label),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
                         }
                     }
                     if (canManage) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
                                 onClick = { onEdit(member) }, enabled = !busy,
-                                modifier = Modifier.testTag("sharing_edit_member_${member.membership_id}"),
-                            ) { Text(stringResource(R.string.sharing_edit_member)) }
+                                modifier = Modifier.size(48.dp).testTag("sharing_edit_member_${member.membership_id}"),
+                            ) { Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.sharing_edit_member)) }
                             if (member.role == SharingRole.MEMBER.name) {
-                                TextButton(
+                                IconButton(
                                     onClick = { onRemove(member) }, enabled = !busy,
-                                    modifier = Modifier.testTag("sharing_remove_member_${member.membership_id}"),
-                                ) { Text(stringResource(R.string.sharing_remove_member)) }
+                                    modifier = Modifier.size(48.dp).testTag("sharing_remove_member_${member.membership_id}"),
+                                ) { Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.sharing_remove_member)) }
                             }
                         }
                     }
@@ -315,10 +320,18 @@ private fun InvitationDialog(
     val normalized = label.trim()
     val valid = normalized.codePointCount(0, normalized.length) in 1..30 && normalized.codePoints().noneMatch { Character.isISOControl(it) }
     if (invitation == null) {
-        AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(stringResource(R.string.sharing_create_invitation)) },
-            text = { OutlinedTextField(label, { label = it }, label = { Text(stringResource(R.string.sharing_invitation_label)) }, modifier = Modifier.testTag("sharing_invitation_label")) },
-            dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) } },
-            confirmButton = { TextButton(onClick = { onCreate(normalized) }, enabled = valid && !busy, modifier = Modifier.testTag("sharing_invitation_confirm")) { Text(stringResource(R.string.sharing_create)) } })
+        AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(stringResource(R.string.sharing_new_invitation)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FormLabel(stringResource(R.string.sharing_invitation_label))
+                OutlinedTextField(label, { label = it }, label = null, colors = appOutlinedFieldColors(), modifier = Modifier.fillMaxWidth().testTag("sharing_invitation_label"))
+                Button(
+                    onClick = { onCreate(normalized) },
+                    enabled = valid && !busy,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("sharing_invitation_confirm"),
+                ) { Text(stringResource(R.string.sharing_create)) }
+            } },
+            confirmButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) } })
     } else {
         InvitationResultDialog(invitation, onDismiss)
     }
@@ -329,14 +342,13 @@ private fun InvitationResultDialog(invitation: SharingInvitationCreated, onDismi
     val context = LocalContext.current
     var showQr by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.sharing_invitation_created)) },
-        text = { Column(modifier = Modifier.testTag("sharing_invitation_result"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.sharing_invitation_once))
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.sharing_new_invitation)) },
+        text = { Column(
+            modifier = Modifier.testTag("sharing_invitation_result").verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(stringResource(R.string.sharing_invitation_description))
             androidx.compose.material3.HorizontalDivider()
-            if (showQr) {
-                val qr = remember(invitation.inviteUrl) { qrBitmap(invitation.inviteUrl).asImageBitmap() }
-                Image(qr, null, Modifier.fillMaxWidth().semantics { contentDescription = "24時間・1回限りの招待QRコード" })
-            }
             TextButton(onClick = {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = ClipData.newPlainText("共有招待リンク", invitation.inviteUrl)
@@ -346,6 +358,10 @@ private fun InvitationResultDialog(invitation: SharingInvitationCreated, onDismi
             }, modifier = Modifier.testTag("sharing_copy_invitation")) { Text(stringResource(R.string.sharing_copy_link)) }
             if (copied) Text(stringResource(R.string.sharing_link_copied), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             TextButton(onClick = { showQr = !showQr }, modifier = Modifier.testTag("sharing_show_qr")) { Text(stringResource(R.string.sharing_show_qr)) }
+            if (showQr) {
+                val qr = remember(invitation.inviteUrl) { qrBitmap(invitation.inviteUrl).asImageBitmap() }
+                Image(qr, null, Modifier.fillMaxWidth().semantics { contentDescription = "24時間・1回限りの招待QRコード" })
+            }
             Text(stringResource(R.string.invite_expires_at,
                 DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(invitation.expiresAt))))
         } }, confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.sharing_close)) } })
