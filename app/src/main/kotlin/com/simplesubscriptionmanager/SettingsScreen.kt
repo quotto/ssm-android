@@ -16,6 +16,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +58,7 @@ internal fun SettingsScreen(
     var rateError by rememberSaveable { mutableStateOf<String?>(null) }
     var saveError by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var policyError by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val rateFocusRequester = remember { FocusRequester() }
@@ -66,6 +68,11 @@ internal fun SettingsScreen(
     val exchangeRateAccessibilityDescription = stringResource(R.string.exchange_rate_accessibility)
     val saveDescription = stringResource(R.string.save)
     val saveErrorMessage = stringResource(R.string.settings_save_error)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun openPolicy(url: String) {
+        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            .onFailure { policyError = true }
+    }
 
     LaunchedEffect(requestFocusAfterError) {
         if (requestFocusAfterError) {
@@ -103,7 +110,7 @@ internal fun SettingsScreen(
                 modifier = Modifier.testTag("settings_top_bar").semantics {
                     this[UiDesignSemantics.ContainerColorRole] = "background"
                 },
-                title = { Text(stringResource(R.string.settings), modifier = Modifier.testTag("settings_heading")) },
+                title = { Text(stringResource(R.string.settings), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("settings_heading")) },
                 actions = {
                     IconButton(
                         onClick = ::save,
@@ -141,8 +148,6 @@ internal fun SettingsScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                PolicyLinks { url -> context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
                 Column(
                     modifier = Modifier.fillMaxWidth().then(
                         if (rateError != null) Modifier.testTag("exchange_rate_error") else Modifier,
@@ -178,6 +183,10 @@ internal fun SettingsScreen(
                             },
                     )
                 }
+                HorizontalDivider(modifier = Modifier.testTag("settings_divider"))
+                PolicyLinks(openPolicy = ::openPolicy)
+                if (policyError) Text(stringResource(R.string.external_link_error), color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("settings_policy_error").semantics { liveRegion = LiveRegionMode.Polite })
             }
         }
     }
@@ -186,10 +195,16 @@ internal fun SettingsScreen(
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 internal fun SettingsLoadingScreen() {
+    var policyError by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun openPolicy(url: String) {
+        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            .onFailure { policyError = true }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.settings), modifier = Modifier.testTag("settings_heading")) },
+                title = { Text(stringResource(R.string.settings), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("settings_heading")) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -200,8 +215,9 @@ internal fun SettingsLoadingScreen() {
         ) {
             CircularProgressIndicator(modifier = Modifier.size(24.dp))
             Text(stringResource(R.string.settings_loading), modifier = Modifier.testTag("settings_loading"))
-            val context = androidx.compose.ui.platform.LocalContext.current
-            PolicyLinks { url -> context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            PolicyLinks(openPolicy = ::openPolicy)
+            if (policyError) Text(stringResource(R.string.external_link_error), color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("settings_policy_error").semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
 }

@@ -9,12 +9,18 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -23,6 +29,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -33,6 +41,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.Image
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -72,10 +82,18 @@ internal fun SharingScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var agreed by remember { mutableStateOf(false) }
+    var policyError by remember { mutableStateOf(false) }
     fun openPolicy(url: String) {
-        if (url.isNotBlank()) context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        if (url.isNotBlank()) runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { policyError = true }
     }
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.sharing)) }) }) { padding ->
+    Scaffold(topBar = {
+        TopAppBar(
+            modifier = Modifier.testTag("sharing_top_bar").semantics { this[UiDesignSemantics.ContainerColorRole] = "background" },
+            title = { Text(stringResource(R.string.sharing), style = MaterialTheme.typography.headlineSmall) },
+            colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        )
+    }) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -95,7 +113,9 @@ internal fun SharingScreen(
                     }
                     if (state.pending) Text(stringResource(R.string.sharing_pending))
                     Text(stringResource(R.string.sharing_consent_description))
-                    PolicyLinks(::openPolicy)
+                    PolicyLinks(::openPolicy, showPrivacy = false)
+                    if (policyError) Text(stringResource(R.string.external_link_error), color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("sharing_policy_error").semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
                     Row(Modifier.fillMaxWidth()) {
                         Checkbox(checked = agreed, onCheckedChange = { agreed = it }, modifier = Modifier.testTag("sharing_consent_checkbox"))
                         Text(stringResource(R.string.sharing_consent_check), modifier = Modifier.padding(top = 12.dp))
@@ -137,36 +157,32 @@ private fun OwnerSharingContent(
     var cloudDialog by remember { mutableStateOf(false) }
     Text(stringResource(R.string.sharing_owner_status), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(R.string.sharing_member_count, state.members.size))
-    state.members.forEach { member ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(member.label ?: stringResource(if (member.role == SharingRole.OWNER.name) R.string.sharing_owner_label else R.string.sharing_member_label))
-            if (member.role == SharingRole.MEMBER.name) {
-                Row {
-                    TextButton(onClick = { editMember = member }, enabled = !state.busy && state.mutationBlockedReason == null) {
-                        Text(stringResource(R.string.sharing_edit_member))
-                    }
-                    TextButton(onClick = { removeId = member.membership_id }, enabled = !state.busy && state.mutationBlockedReason == null) {
-                        Text(stringResource(R.string.sharing_remove_member))
-                    }
-                }
-            }
-        }
-    }
+    MemberCards(
+        members = state.members,
+        canManage = true,
+        busy = state.busy || state.mutationBlockedReason != null,
+        onEdit = { editMember = it },
+        onRemove = { removeId = it.membership_id },
+    )
     Button(
         onClick = { inviteDialog = true },
         enabled = state.members.size < 3 && !state.busy && state.mutationBlockedReason == null,
         modifier = Modifier.testTag("sharing_create_invitation"),
     ) { Text(stringResource(if (state.members.size < 3) R.string.sharing_create_invitation else R.string.invite_workspace_full)) }
     TextButton(onClick = { scope.launch { if (onPrepareCloudDelete().isSuccess) cloudDialog = true } },
-        enabled = !state.busy && state.mutationBlockedReason == null, modifier = Modifier.testTag("sharing_delete_cloud")) {
-        Text(stringResource(R.string.sharing_delete_cloud))
+        enabled = !state.busy && state.mutationBlockedReason == null,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.testTag("sharing_delete_cloud")) {
+        Text(stringResource(R.string.sharing_delete_all), color = MaterialTheme.colorScheme.error)
     }
     state.error?.let { LifecycleError(it) }
     state.mutationBlockedReason?.let { LifecycleError(it) }
-    if (inviteDialog) InvitationCreateDialog(onDismiss = { inviteDialog = false }, onCreate = { label ->
-        scope.launch { if (onCreateInvitation(label).isSuccess) inviteDialog = false }
-    }, busy = state.busy)
-    state.invitation?.let { InvitationResultDialog(it, onClearInvitation) }
+    if (inviteDialog || state.invitation != null) InvitationDialog(
+        invitation = state.invitation,
+        onDismiss = { inviteDialog = false; onClearInvitation() },
+        onCreate = { label -> scope.launch { onCreateInvitation(label) } },
+        busy = state.busy,
+    )
     editMember?.let { member -> MemberLabelDialog(member.label.orEmpty(), state.busy, { editMember = null }) { label ->
         scope.launch { if (onUpdateMemberLabel(member.membership_id, label).isSuccess) editMember = null }
     } }
@@ -188,6 +204,8 @@ private fun MemberSharingContent(state: MainViewModel.SharingUiState, onLeave: s
     val scope = rememberCoroutineScope()
     var confirming by remember { mutableStateOf(false) }
     Text(stringResource(R.string.sharing_member_status), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.sharing_member_count, state.members.size))
+    MemberCards(members = state.members, canManage = false, busy = true, onEdit = {}, onRemove = {})
     TextButton(onClick = { confirming = true }, enabled = !state.busy && state.mutationBlockedReason == null, modifier = Modifier.testTag("sharing_leave")) {
         Text(stringResource(R.string.sharing_leave))
     }
@@ -201,25 +219,109 @@ private fun MemberSharingContent(state: MainViewModel.SharingUiState, onLeave: s
 }
 
 @Composable
+private fun MemberCards(
+    members: List<com.simplesubscriptionmanager.data.SharingMemberEntity>,
+    canManage: Boolean,
+    busy: Boolean,
+    onEdit: (com.simplesubscriptionmanager.data.SharingMemberEntity) -> Unit,
+    onRemove: (com.simplesubscriptionmanager.data.SharingMemberEntity) -> Unit,
+) {
+    val avatarColors = listOf(Color(0xFFD9F5EA) to Color(0xFF00382A), Color(0xFFC0E9F8) to Color(0xFF001F29), Color(0xFFFFE0B2) to Color(0xFF422006))
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp), modifier = Modifier.fillMaxWidth()) {
+        members.forEachIndexed { index, member ->
+            val name = member.label?.takeIf { it.isNotBlank() }
+                ?: if (member.role == SharingRole.OWNER.name) stringResource(R.string.sharing_owner_label) else stringResource(R.string.sharing_member_label)
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("sharing_member_card_${member.membership_id}"),
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(avatarColors[index % avatarColors.size].first, CircleShape)
+                                .testTag("sharing_member_avatar_${member.membership_id}"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                String(Character.toChars(name.codePointAt(0))),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = avatarColors[index % avatarColors.size].second,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(name, style = MaterialTheme.typography.bodyLarge)
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                            ) {
+                                Text(
+                                    stringResource(if (member.role == SharingRole.OWNER.name) R.string.sharing_owner_label else R.string.sharing_member_label),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
+                    if (canManage) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(
+                                onClick = { onEdit(member) }, enabled = !busy,
+                                modifier = Modifier.testTag("sharing_edit_member_${member.membership_id}"),
+                            ) { Text(stringResource(R.string.sharing_edit_member)) }
+                            if (member.role == SharingRole.MEMBER.name) {
+                                TextButton(
+                                    onClick = { onRemove(member) }, enabled = !busy,
+                                    modifier = Modifier.testTag("sharing_remove_member_${member.membership_id}"),
+                                ) { Text(stringResource(R.string.sharing_remove_member)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MemberLabelDialog(initial: String, busy: Boolean, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var label by remember(initial) { mutableStateOf(initial) }
     val normalized = label.trim()
     val valid = normalized.codePointCount(0, normalized.length) in 1..30 && normalized.codePoints().noneMatch { Character.isISOControl(it) }
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(stringResource(R.string.sharing_edit_member)) },
-        text = { OutlinedTextField(label, { label = it }, label = { Text(stringResource(R.string.sharing_invitation_label)) }) },
+        text = { OutlinedTextField(label, { label = it }, label = { Text(stringResource(R.string.sharing_invitation_label)) }, modifier = Modifier.testTag("sharing_member_label_input")) },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) } },
         confirmButton = { TextButton(onClick = { onSave(normalized) }, enabled = valid && !busy) { Text(stringResource(R.string.save)) } })
 }
 
 @Composable
-private fun InvitationCreateDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit, busy: Boolean) {
+private fun InvitationDialog(
+    invitation: SharingInvitationCreated?,
+    onDismiss: () -> Unit,
+    onCreate: (String) -> Unit,
+    busy: Boolean,
+) {
     var label by remember { mutableStateOf("") }
     val normalized = label.trim()
     val valid = normalized.codePointCount(0, normalized.length) in 1..30 && normalized.codePoints().noneMatch { Character.isISOControl(it) }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(stringResource(R.string.sharing_create_invitation)) },
-        text = { OutlinedTextField(label, { label = it }, label = { Text(stringResource(R.string.sharing_invitation_label)) }, modifier = Modifier.testTag("sharing_invitation_label")) },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) } },
-        confirmButton = { TextButton(onClick = { onCreate(normalized) }, enabled = valid && !busy, modifier = Modifier.testTag("sharing_invitation_confirm")) { Text(stringResource(R.string.sharing_create)) } })
+    if (invitation == null) {
+        AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(stringResource(R.string.sharing_create_invitation)) },
+            text = { OutlinedTextField(label, { label = it }, label = { Text(stringResource(R.string.sharing_invitation_label)) }, modifier = Modifier.testTag("sharing_invitation_label")) },
+            dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) } },
+            confirmButton = { TextButton(onClick = { onCreate(normalized) }, enabled = valid && !busy, modifier = Modifier.testTag("sharing_invitation_confirm")) { Text(stringResource(R.string.sharing_create)) } })
+    } else {
+        InvitationResultDialog(invitation, onDismiss)
+    }
 }
 
 @Composable
@@ -228,8 +330,9 @@ private fun InvitationResultDialog(invitation: SharingInvitationCreated, onDismi
     var showQr by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.sharing_invitation_created)) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        text = { Column(modifier = Modifier.testTag("sharing_invitation_result"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.sharing_invitation_once))
+            androidx.compose.material3.HorizontalDivider()
             if (showQr) {
                 val qr = remember(invitation.inviteUrl) { qrBitmap(invitation.inviteUrl).asImageBitmap() }
                 Image(qr, null, Modifier.fillMaxWidth().semantics { contentDescription = "24時間・1回限りの招待QRコード" })
@@ -243,13 +346,15 @@ private fun InvitationResultDialog(invitation: SharingInvitationCreated, onDismi
             }, modifier = Modifier.testTag("sharing_copy_invitation")) { Text(stringResource(R.string.sharing_copy_link)) }
             if (copied) Text(stringResource(R.string.sharing_link_copied), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             TextButton(onClick = { showQr = !showQr }, modifier = Modifier.testTag("sharing_show_qr")) { Text(stringResource(R.string.sharing_show_qr)) }
+            Text(stringResource(R.string.invite_expires_at,
+                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(invitation.expiresAt))))
         } }, confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.sharing_close)) } })
 }
 
 @Composable
 private fun CloudDeleteDialog(memberCount: Int, busy: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     var confirmation by remember(memberCount) { mutableStateOf("") }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(stringResource(R.string.sharing_delete_cloud)) },
+    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(stringResource(R.string.sharing_delete_all)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.sharing_delete_cloud_message, memberCount))
             Text(stringResource(R.string.sharing_delete_backup_notice))
@@ -318,11 +423,13 @@ private fun InviteContent(
 }
 
 @Composable
-internal fun PolicyLinks(openPolicy: (String) -> Unit) {
+internal fun PolicyLinks(openPolicy: (String) -> Unit, showPrivacy: Boolean = true) {
     TextButton(onClick = { openPolicy(BuildConfig.SHARING_TERMS_URL) }, enabled = BuildConfig.SHARING_TERMS_URL.isNotBlank()) {
         Text(stringResource(R.string.terms_of_use))
     }
-    TextButton(onClick = { openPolicy(BuildConfig.SHARING_PRIVACY_URL) }, enabled = BuildConfig.SHARING_PRIVACY_URL.isNotBlank()) {
-        Text(stringResource(R.string.privacy_policy))
+    if (showPrivacy) {
+        TextButton(onClick = { openPolicy(BuildConfig.SHARING_PRIVACY_URL) }, enabled = BuildConfig.SHARING_PRIVACY_URL.isNotBlank()) {
+            Text(stringResource(R.string.privacy_policy))
+        }
     }
 }

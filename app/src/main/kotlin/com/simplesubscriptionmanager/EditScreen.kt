@@ -317,6 +317,7 @@ internal fun EditScreen(
                 title = {
                     Text(
                         stringResource(if (existing == null) R.string.editor_add_title else R.string.edit_registration),
+                        style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.testTag("edit_heading"),
                     )
                 },

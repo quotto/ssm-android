@@ -62,6 +62,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -303,6 +304,7 @@ fun SubscriptionManagerApp(
     val savedMessage = stringResource(R.string.saved)
     val deletedMessage = stringResource(R.string.deleted)
     val sharingItemDeletedMessage = stringResource(R.string.sharing_item_deleted)
+    val sharingConflictMessage = stringResource(R.string.sharing_item_conflict)
     val sharingRevokedMessage = stringResource(R.string.sharing_revoked_notice)
     LaunchedEffect(state.presetSyncError) {
         if (state.presetSyncError) {
@@ -364,7 +366,16 @@ fun SubscriptionManagerApp(
             this[UiDesignSemantics.ContainerColorRole] = "background"
         },
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { snackbarData ->
+                val warning = snackbarData.visuals.message == sharingConflictMessage
+                Snackbar(
+                    snackbarData = snackbarData,
+                    containerColor = if (warning) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = if (warning) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.inverseOnSurface,
+                )
+            }
+        },
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar(
@@ -445,7 +456,7 @@ fun SubscriptionManagerApp(
                     onAdd = { navController.navigate(Destinations.EDIT) },
                     onDelete = deleteSubscription,
                     onDeleteSuccess = { coroutineScope.launch { snackbarHostState.showSnackbar(deletedMessage) } },
-                    onDeletedConflict = { coroutineScope.launch { snackbarHostState.showSnackbar(sharingItemDeletedMessage) } },
+                    onDeletedConflict = { coroutineScope.launch { snackbarHostState.showSnackbar(sharingConflictMessage) } },
                     onRetryCategories = viewModel::retryCategories,
                 )
             }
@@ -472,7 +483,7 @@ fun SubscriptionManagerApp(
                     onCreatedCategoryConsumed = { entry.savedStateHandle.remove<String>(Destinations.CREATED_CATEGORY_ID) },
                     onDeletedConflict = {
                         navigateToList()
-                        coroutineScope.launch { snackbarHostState.showSnackbar(sharingItemDeletedMessage) }
+                        coroutineScope.launch { snackbarHostState.showSnackbar(sharingConflictMessage) }
                     },
                 )
             }
@@ -506,7 +517,7 @@ fun SubscriptionManagerApp(
                         onCreatedCategoryConsumed = { entry.savedStateHandle.remove<String>(Destinations.CREATED_CATEGORY_ID) },
                         onDeletedConflict = {
                             navigateToList()
-                            coroutineScope.launch { snackbarHostState.showSnackbar(sharingItemDeletedMessage) }
+                            coroutineScope.launch { snackbarHostState.showSnackbar(sharingConflictMessage) }
                         },
                     )
                 }
@@ -1527,7 +1538,7 @@ private fun LoadingEditScreen(onBack: () -> Unit) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },
-                title = { Text(stringResource(R.string.edit_registration), modifier = Modifier.testTag("edit_heading")) },
+                title = { Text(stringResource(R.string.edit_registration), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("edit_heading")) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -1581,7 +1592,7 @@ private fun PresetSearchScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },
-                title = { Text(stringResource(R.string.preset_search_heading)) },
+                title = { Text(stringResource(R.string.preset_search_heading), style = MaterialTheme.typography.headlineSmall) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },

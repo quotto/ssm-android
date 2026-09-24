@@ -3,12 +3,16 @@ package com.simplesubscriptionmanager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
@@ -120,5 +124,107 @@ class SharingScreenTest {
         compose.onNodeWithTag("sharing_confirm_action").performClick()
         compose.waitForIdle()
         assertEquals(1, leaves)
+    }
+
+    @Test
+    fun ownerAndMemberUseTheSameMemberCardsAndOwnerCanEditSelf() {
+        val owner = SharingMemberEntity("00000000-0000-4000-8000-000000000001", "OWNER", "自分")
+        val member = SharingMemberEntity("00000000-0000-4000-8000-000000000002", "MEMBER", "家族")
+        var updatedId = ""
+        compose.setContent {
+            SubscriptionManagerTheme {
+                SharingScreen(
+                    state = MainViewModel.SharingUiState(role = SharingRole.OWNER, members = listOf(owner, member)),
+                    onUpdateMemberLabel = { id, _ -> updatedId = id; Result.success(Unit) },
+                )
+            }
+        }
+
+        compose.onNodeWithTag("sharing_member_card_${owner.membership_id}").assertIsDisplayed()
+        compose.onNodeWithTag("sharing_member_card_${member.membership_id}").assertIsDisplayed()
+        compose.onNodeWithText("オーナー").assertIsDisplayed()
+        compose.onNodeWithText("メンバー").assertIsDisplayed()
+        compose.onNodeWithTag("sharing_edit_member_${owner.membership_id}").performClick()
+        compose.onNodeWithTag("sharing_remove_member_${owner.membership_id}").assertDoesNotExist()
+        compose.onNodeWithTag("sharing_member_label_input").performTextInput("更新")
+        compose.onNodeWithText("保存").performClick()
+        compose.waitForIdle()
+        assertEquals(owner.membership_id, updatedId)
+    }
+
+    @Test
+    fun memberAlsoSeesMemberCardsButNoManagementActions() {
+        compose.setContent {
+            SubscriptionManagerTheme {
+                SharingScreen(
+                    state = MainViewModel.SharingUiState(
+                        role = SharingRole.MEMBER,
+                        members = listOf(
+                            SharingMemberEntity("00000000-0000-4000-8000-000000000001", "OWNER", "オーナー"),
+                            SharingMemberEntity("00000000-0000-4000-8000-000000000002", "MEMBER", "自分"),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        compose.onNodeWithText("参加者 2 / 3").assertIsDisplayed()
+        compose.onNodeWithTag("sharing_member_card_00000000-0000-4000-8000-000000000001").assertIsDisplayed()
+        compose.onNodeWithTag("sharing_member_card_00000000-0000-4000-8000-000000000002").assertIsDisplayed()
+        compose.onNodeWithTag("sharing_leave").assertIsDisplayed()
+        compose.onNodeWithTag("sharing_create_invitation").assertDoesNotExist()
+        compose.onNodeWithTag("sharing_delete_cloud").assertDoesNotExist()
+        compose.onNodeWithTag("sharing_edit_member_00000000-0000-4000-8000-000000000001").assertDoesNotExist()
+        compose.onNodeWithTag("sharing_remove_member_00000000-0000-4000-8000-000000000002").assertDoesNotExist()
+    }
+
+    @Test
+    fun invitationUsesOneModalThatTransitionsToGeneratedResult() {
+        var state by mutableStateOf(MainViewModel.SharingUiState(
+            role = SharingRole.OWNER,
+            members = listOf(SharingMemberEntity("00000000-0000-4000-8000-000000000001", "OWNER", "自分")),
+        ))
+        compose.setContent {
+            SubscriptionManagerTheme {
+                SharingScreen(
+                    state = state,
+                    onCreateInvitation = {
+                        state = state.copy(invitation = com.simplesubscriptionmanager.network.SharingInvitationCreated("https://example.test/invite", 1_786_838_400_000))
+                        Result.success(Unit)
+                    },
+                )
+            }
+        }
+        compose.onNodeWithTag("sharing_create_invitation").performClick()
+        compose.onNodeWithTag("sharing_invitation_label").performTextInput("家族")
+        compose.onNodeWithTag("sharing_invitation_confirm").performClick()
+        compose.onNodeWithTag("sharing_invitation_result").assertIsDisplayed()
+        compose.onNode(hasText("有効期限:", substring = true)).assertIsDisplayed()
+    }
+
+    @Test
+    fun ownerActionsRemainReachableWithDarkThemeAndTwoHundredPercentText() {
+        val ownerId = "00000000-0000-4000-8000-000000000001"
+        val memberId = "00000000-0000-4000-8000-000000000002"
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                SubscriptionManagerTheme(darkTheme = true) {
+                    SharingScreen(
+                        state = MainViewModel.SharingUiState(
+                            role = SharingRole.OWNER,
+                            members = listOf(
+                                SharingMemberEntity(ownerId, "OWNER", "😀オーナー"),
+                                SharingMemberEntity(memberId, "MEMBER", "家族"),
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("😀").assertIsDisplayed()
+        compose.onNodeWithTag("sharing_edit_member_$ownerId").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("sharing_remove_member_$memberId").performScrollTo().assertIsDisplayed()
     }
 }
