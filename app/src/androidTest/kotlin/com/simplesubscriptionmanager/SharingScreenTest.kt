@@ -52,12 +52,14 @@ class SharingScreenTest {
             }
         }
 
+        compose.onNodeWithText("この端末だけで利用中").assertDoesNotExist()
         compose.onNodeWithTag("sharing_start_button").assertIsNotEnabled()
         compose.onNodeWithTag("sharing_consent_checkbox").performScrollTo().performClick()
         compose.onNodeWithTag("sharing_start_button").performScrollTo().performClick()
         compose.onNodeWithTag("sharing_start_error").assertIsDisplayed()
         compose.onNodeWithTag("sharing_start_button").performClick()
-        compose.onNodeWithText("共有中（オーナー）").assertIsDisplayed()
+        compose.onNodeWithText("0人のユーザー").assertIsDisplayed()
+        compose.onNodeWithText("共有中（オーナー）").assertDoesNotExist()
         assertEquals(2, calls)
     }
 
@@ -85,7 +87,7 @@ class SharingScreenTest {
     }
 
     @Test
-    fun ownerCloudDeleteRequiresExactConfirmationAndMemberCountIsShown() {
+    fun ownerCloudDeleteRequiresExactConfirmationAndExplainsLocalRetention() {
         var deletes = 0
         compose.setContent {
             SubscriptionManagerTheme {
@@ -102,8 +104,10 @@ class SharingScreenTest {
             }
         }
 
-        compose.onNodeWithText("参加者 2 / 3").assertIsDisplayed()
+        compose.onNodeWithText("2人のユーザー").assertIsDisplayed()
         compose.onNodeWithTag("sharing_delete_cloud").performClick()
+        compose.onNodeWithText("共有データと招待を削除します。登録サブスクリプション、カテゴリはクラウドから削除され、端末上のローカルデータとして保持されます。").assertIsDisplayed()
+        compose.onNode(hasText("基盤のバックアップ", substring = true)).assertDoesNotExist()
         compose.onNodeWithTag("sharing_delete_confirm").assertIsNotEnabled()
         compose.onNodeWithTag("sharing_delete_confirmation").performTextInput("削除")
         compose.onNodeWithTag("sharing_delete_confirm").assertIsEnabled().performClick()
@@ -145,6 +149,7 @@ class SharingScreenTest {
 
         compose.onNodeWithTag("sharing_member_card_${owner.membership_id}").assertIsDisplayed()
         compose.onNodeWithTag("sharing_member_card_${member.membership_id}").assertIsDisplayed()
+        compose.onNodeWithTag("sharing_member_container").assertIsDisplayed()
         compose.onNodeWithText("オーナー").assertIsDisplayed()
         compose.onNodeWithText("メンバー").assertIsDisplayed()
         compose.onNodeWithText("+新規招待").assertIsDisplayed()
@@ -174,7 +179,8 @@ class SharingScreenTest {
             }
         }
 
-        compose.onNodeWithText("参加者 2 / 3").assertIsDisplayed()
+        compose.onNodeWithText("2人のユーザー").assertIsDisplayed()
+        compose.onNodeWithText("共有中（メンバー）").assertDoesNotExist()
         compose.onNodeWithTag("sharing_member_card_00000000-0000-4000-8000-000000000001").assertIsDisplayed()
         compose.onNodeWithTag("sharing_member_card_00000000-0000-4000-8000-000000000002").assertIsDisplayed()
         compose.onNodeWithTag("sharing_leave").assertIsDisplayed()

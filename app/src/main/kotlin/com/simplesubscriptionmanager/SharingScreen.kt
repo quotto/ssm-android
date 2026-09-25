@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
@@ -113,7 +115,6 @@ internal fun SharingScreen(
                 state.role == SharingRole.MEMBER -> MemberSharingContent(state, onLeave)
                 inviteToken != null -> InviteContent(invite, onAcceptInvite, onDismissInvite)
                 else -> {
-                    Text(stringResource(R.string.sharing_local_status), style = MaterialTheme.typography.titleMedium)
                     if (state.pendingOperationType == SharingOperationType.JOIN) {
                         Text(stringResource(R.string.invite_reopen_to_retry))
                         return@Column
@@ -162,8 +163,11 @@ private fun OwnerSharingContent(
     var removeId by remember { mutableStateOf<String?>(null) }
     var editMember by remember { mutableStateOf<com.simplesubscriptionmanager.data.SharingMemberEntity?>(null) }
     var cloudDialog by remember { mutableStateOf(false) }
-    Text(stringResource(R.string.sharing_owner_status), style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(R.string.sharing_member_count, state.members.size))
+    Text(
+        stringResource(R.string.sharing_member_count, state.members.size),
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.titleMedium,
+    )
     MemberCards(
         members = state.members,
         canManage = true,
@@ -204,7 +208,7 @@ private fun OwnerSharingContent(
         onConfirm = { scope.launch { if (onRemoveMember(id).isSuccess) removeId = null } },
         busy = state.busy,
     ) }
-    if (cloudDialog) CloudDeleteDialog(state.members.size, state.busy, { cloudDialog = false }) {
+    if (cloudDialog) CloudDeleteDialog(state.busy, { cloudDialog = false }) {
         scope.launch { if (onDeleteCloudData().isSuccess) cloudDialog = false }
     }
 }
@@ -213,8 +217,11 @@ private fun OwnerSharingContent(
 private fun MemberSharingContent(state: MainViewModel.SharingUiState, onLeave: suspend () -> Result<Unit>) {
     val scope = rememberCoroutineScope()
     var confirming by remember { mutableStateOf(false) }
-    Text(stringResource(R.string.sharing_member_status), style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(R.string.sharing_member_count, state.members.size))
+    Text(
+        stringResource(R.string.sharing_member_count, state.members.size),
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.titleMedium,
+    )
     MemberCards(members = state.members, canManage = false, busy = true, onEdit = {}, onRemove = {})
     TextButton(onClick = { confirming = true }, enabled = !state.busy && state.mutationBlockedReason == null, modifier = Modifier.testTag("sharing_leave")) {
         Text(stringResource(R.string.sharing_leave))
@@ -237,63 +244,72 @@ private fun MemberCards(
     onRemove: (com.simplesubscriptionmanager.data.SharingMemberEntity) -> Unit,
 ) {
     val avatarColors = listOf(Color(0xFFD9F5EA) to Color(0xFF00382A), Color(0xFFC0E9F8) to Color(0xFF001F29), Color(0xFFFFE0B2) to Color(0xFF422006))
-    Column(verticalArrangement = Arrangement.spacedBy(1.dp), modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("sharing_member_container"),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
         members.forEachIndexed { index, member ->
             val name = member.label?.takeIf { it.isNotBlank() }
                 ?: if (member.role == SharingRole.OWNER.name) stringResource(R.string.sharing_owner_label) else stringResource(R.string.sharing_member_label)
-            Card(
+            Row(
                 modifier = Modifier.fillMaxWidth().testTag("sharing_member_card_${member.membership_id}"),
-                shape = MaterialTheme.shapes.medium,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Box(
+                    modifier = Modifier
+                        .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
+                        .size(44.dp)
+                        .background(avatarColors[index % avatarColors.size].first, CircleShape)
+                        .testTag("sharing_member_avatar_${member.membership_id}"),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .background(avatarColors[index % avatarColors.size].first, CircleShape)
-                            .testTag("sharing_member_avatar_${member.membership_id}"),
-                        contentAlignment = Alignment.Center,
+                    Text(
+                        String(Character.toChars(name.codePointAt(0))),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = avatarColors[index % avatarColors.size].second,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(name, style = MaterialTheme.typography.bodyLarge)
+                    val isOwner = member.role == SharingRole.OWNER.name
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = if (isOwner) Color(0xFFFFE0B2) else Color(0xFFE7E8EA),
                     ) {
                         Text(
-                            String(Character.toChars(name.codePointAt(0))),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = avatarColors[index % avatarColors.size].second,
+                            stringResource(if (isOwner) R.string.sharing_owner_label else R.string.sharing_member_label),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (isOwner) Color(0xFF7A4100) else Color(0xFF45464A),
                         )
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(name, style = MaterialTheme.typography.bodyLarge)
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                        ) {
-                            Text(
-                                stringResource(if (member.role == SharingRole.OWNER.name) R.string.sharing_owner_label else R.string.sharing_member_label),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                    }
-                    if (canManage) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                }
+                if (canManage) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
+                        IconButton(
+                            onClick = { onEdit(member) }, enabled = !busy,
+                            modifier = Modifier.size(48.dp).testTag("sharing_edit_member_${member.membership_id}"),
+                        ) { Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.sharing_edit_member)) }
+                        if (member.role == SharingRole.MEMBER.name) {
                             IconButton(
-                                onClick = { onEdit(member) }, enabled = !busy,
-                                modifier = Modifier.size(48.dp).testTag("sharing_edit_member_${member.membership_id}"),
-                            ) { Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.sharing_edit_member)) }
-                            if (member.role == SharingRole.MEMBER.name) {
-                                IconButton(
-                                    onClick = { onRemove(member) }, enabled = !busy,
-                                    modifier = Modifier.size(48.dp).testTag("sharing_remove_member_${member.membership_id}"),
-                                ) { Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.sharing_remove_member)) }
+                                onClick = { onRemove(member) }, enabled = !busy,
+                                modifier = Modifier.size(48.dp).testTag("sharing_remove_member_${member.membership_id}"),
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = stringResource(R.string.sharing_remove_member),
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
                             }
+                        } else {
+                            Spacer(Modifier.size(48.dp))
                         }
                     }
                 }
             }
+            if (index < members.lastIndex) HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp))
         }
     }
 }
@@ -368,12 +384,11 @@ private fun InvitationResultDialog(invitation: SharingInvitationCreated, onDismi
 }
 
 @Composable
-private fun CloudDeleteDialog(memberCount: Int, busy: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    var confirmation by remember(memberCount) { mutableStateOf("") }
+private fun CloudDeleteDialog(busy: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    var confirmation by remember { mutableStateOf("") }
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(stringResource(R.string.sharing_delete_all)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.sharing_delete_cloud_message, memberCount))
-            Text(stringResource(R.string.sharing_delete_backup_notice))
+            Text(stringResource(R.string.sharing_delete_cloud_message))
             OutlinedTextField(confirmation, { confirmation = it }, label = { Text(stringResource(R.string.sharing_delete_confirmation)) }, modifier = Modifier.testTag("sharing_delete_confirmation"))
         } }, dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) } },
         confirmButton = { TextButton(onClick = onConfirm, enabled = confirmation == "削除" && !busy, modifier = Modifier.testTag("sharing_delete_confirm")) { Text(stringResource(R.string.delete)) } })

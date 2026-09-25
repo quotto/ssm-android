@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="sharing_member_count">参加者 %1$d / 3</string>
+    <string name="sharing_member_count">%1$d人のユーザー</string>
     <string name="sharing_owner_label">オーナー</string>
     <string name="sharing_member_label">メンバー</string>
     <string name="sharing_remove_member">メンバーを削除</string>
@@ -21,8 +21,7 @@
     <string name="sharing_leave_message">共有を解除すると、この端末の共有サブスクリプションとカテゴリは削除され、初期カテゴリに戻ります。</string>
     <string name="sharing_delete_cloud">クラウドデータを削除</string>
     <string name="sharing_delete_all">すべての共有を削除</string>
-    <string name="sharing_delete_cloud_message">共有データと招待を削除し、%1$d人全員のアクセス権を失効します。この端末の現在のデータはローカルに保持されます。</string>
-    <string name="sharing_delete_backup_notice">基盤のバックアップには削除後も最大7日間残る場合があります。</string>
+    <string name="sharing_delete_cloud_message">共有データと招待を削除します。登録サブスクリプション、カテゴリはクラウドから削除され、端末上のローカルデータとして保持されます。</string>
     <string name="sharing_delete_confirmation">確認のため「削除」と入力</string>
     <string name="sharing_revoked_notice">共有が終了したため、この端末の共有データを初期化しました。</string>
     <string name="refresh_shared_data">共有データを更新</string>
