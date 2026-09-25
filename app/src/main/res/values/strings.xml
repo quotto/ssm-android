@@ -3,6 +3,7 @@
     <string name="sharing_member_count">%1$d人のユーザー</string>
     <string name="sharing_owner_label">オーナー</string>
     <string name="sharing_member_label">メンバー</string>
+    <string name="sharing_current_user_name">%1$s（あなた）</string>
     <string name="sharing_remove_member">メンバーを削除</string>
     <string name="sharing_edit_member">参加者名を変更</string>
     <string name="sharing_remove_member_message">このメンバーのアクセス権を直ちに失効します。共有データは保持されます。</string>

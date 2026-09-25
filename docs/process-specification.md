@@ -219,7 +219,7 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 | subscription upload | `PUT .../subscriptions/{chunkIndex}` | 全chunk成功までLOCAL_ONLY維持 |
 | activate | `POST .../activate` | snapshotを原子的保存後OWNERへ遷移 |
 | snapshot | `GET /v1/sharing/workspace` | 完全検証後にRoom置換 |
-| 招待preview | `GET /v1/sharing/invitations/{token}` | label、有効期限、参加可否を表示 |
+| 招待preview | `GET /v1/sharing/invitations/{token}` | labelと参加可否を表示する。`expiresAt`は応答検証に使用するが、共有自体の期限との誤解を避けるため画面には表示しない |
 | 招待accept | `POST .../{token}/accept` | snapshot保存後MEMBERへ遷移 |
 | CRUD | `/v1/sharing/categories`、`subscriptions` | 応答revisionを反映後に同期要求 |
 | member更新・削除 | `/v1/sharing/members/{membershipId}` | OWNER画面を同期 |

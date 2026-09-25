@@ -25,6 +25,7 @@ import com.simplesubscriptionmanager.data.SharingMemberEntity
 import com.simplesubscriptionmanager.network.SharingInvitationPreview
 import com.simplesubscriptionmanager.ui.MainViewModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,6 +81,7 @@ class SharingScreenTest {
         }
 
         compose.onNodeWithText("参加者名: 家族").assertIsDisplayed()
+        compose.onNode(hasText("有効期限:", substring = true)).assertDoesNotExist()
         compose.onNodeWithText("参加すると、この端末のサブスクリプションとカテゴリは共有データに置き換わります。現在の端末データは元に戻せません。").assertIsDisplayed()
         assertEquals(0, calls)
         compose.onNodeWithTag("invite_accept").performClick()
@@ -141,7 +143,7 @@ class SharingScreenTest {
         compose.setContent {
             SubscriptionManagerTheme {
                 SharingScreen(
-                    state = MainViewModel.SharingUiState(role = SharingRole.OWNER, members = listOf(owner, member)),
+                    state = MainViewModel.SharingUiState(role = SharingRole.OWNER, members = listOf(member, owner)),
                     onUpdateMemberLabel = { id, _ -> updatedId = id; Result.success(Unit) },
                 )
             }
@@ -150,11 +152,15 @@ class SharingScreenTest {
         compose.onNodeWithTag("sharing_member_card_${owner.membership_id}").assertIsDisplayed()
         compose.onNodeWithTag("sharing_member_card_${member.membership_id}").assertIsDisplayed()
         compose.onNodeWithTag("sharing_member_container").assertIsDisplayed()
+        compose.onNodeWithText("自分（あなた）").assertIsDisplayed()
         compose.onNodeWithText("オーナー").assertIsDisplayed()
         compose.onNodeWithText("メンバー").assertIsDisplayed()
         compose.onNodeWithText("+新規招待").assertIsDisplayed()
         compose.onAllNodesWithContentDescription("参加者名を変更", useUnmergedTree = true).assertCountEquals(2)
         compose.onAllNodesWithContentDescription("メンバーを削除", useUnmergedTree = true).assertCountEquals(1)
+        val ownerTop = compose.onNodeWithTag("sharing_member_card_${owner.membership_id}").fetchSemanticsNode().boundsInRoot.top
+        val memberTop = compose.onNodeWithTag("sharing_member_card_${member.membership_id}").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(ownerTop < memberTop)
         compose.onNodeWithTag("sharing_edit_member_${owner.membership_id}").performClick()
         compose.onNodeWithTag("sharing_remove_member_${owner.membership_id}").assertDoesNotExist()
         compose.onNodeWithTag("sharing_member_label_input").performTextInput("更新")
@@ -180,6 +186,7 @@ class SharingScreenTest {
         }
 
         compose.onNodeWithText("2人のユーザー").assertIsDisplayed()
+        compose.onNodeWithText("自分（あなた）").assertIsDisplayed()
         compose.onNodeWithText("共有中（メンバー）").assertDoesNotExist()
         compose.onNodeWithTag("sharing_member_card_00000000-0000-4000-8000-000000000001").assertIsDisplayed()
         compose.onNodeWithTag("sharing_member_card_00000000-0000-4000-8000-000000000002").assertIsDisplayed()
@@ -188,6 +195,29 @@ class SharingScreenTest {
         compose.onNodeWithTag("sharing_delete_cloud").assertDoesNotExist()
         compose.onNodeWithTag("sharing_edit_member_00000000-0000-4000-8000-000000000001").assertDoesNotExist()
         compose.onNodeWithTag("sharing_remove_member_00000000-0000-4000-8000-000000000002").assertDoesNotExist()
+    }
+
+    @Test
+    fun memberDoesNotGuessCurrentUserWhenTwoMemberRowsExist() {
+        compose.setContent {
+            SubscriptionManagerTheme {
+                SharingScreen(
+                    state = MainViewModel.SharingUiState(
+                        role = SharingRole.MEMBER,
+                        members = listOf(
+                            SharingMemberEntity("00000000-0000-4000-8000-000000000003", "MEMBER", "家族B"),
+                            SharingMemberEntity("00000000-0000-4000-8000-000000000001", "OWNER", "オーナー"),
+                            SharingMemberEntity("00000000-0000-4000-8000-000000000002", "MEMBER", "家族A"),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        compose.onAllNodes(hasText("（あなた）", substring = true)).assertCountEquals(0)
+        val ownerTop = compose.onNodeWithTag("sharing_member_card_00000000-0000-4000-8000-000000000001").fetchSemanticsNode().boundsInRoot.top
+        val memberTop = compose.onNodeWithTag("sharing_member_card_00000000-0000-4000-8000-000000000002").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(ownerTop < memberTop)
     }
 
     @Test

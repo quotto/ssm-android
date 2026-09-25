@@ -170,6 +170,7 @@ private fun OwnerSharingContent(
     )
     MemberCards(
         members = state.members,
+        currentRole = SharingRole.OWNER,
         canManage = true,
         busy = state.busy || state.mutationBlockedReason != null,
         onEdit = { editMember = it },
@@ -222,7 +223,14 @@ private fun MemberSharingContent(state: MainViewModel.SharingUiState, onLeave: s
         color = MaterialTheme.colorScheme.primary,
         style = MaterialTheme.typography.titleMedium,
     )
-    MemberCards(members = state.members, canManage = false, busy = true, onEdit = {}, onRemove = {})
+    MemberCards(
+        members = state.members,
+        currentRole = SharingRole.MEMBER,
+        canManage = false,
+        busy = true,
+        onEdit = {},
+        onRemove = {},
+    )
     TextButton(onClick = { confirming = true }, enabled = !state.busy && state.mutationBlockedReason == null, modifier = Modifier.testTag("sharing_leave")) {
         Text(stringResource(R.string.sharing_leave))
     }
@@ -238,20 +246,34 @@ private fun MemberSharingContent(state: MainViewModel.SharingUiState, onLeave: s
 @Composable
 private fun MemberCards(
     members: List<com.simplesubscriptionmanager.data.SharingMemberEntity>,
+    currentRole: SharingRole,
     canManage: Boolean,
     busy: Boolean,
     onEdit: (com.simplesubscriptionmanager.data.SharingMemberEntity) -> Unit,
     onRemove: (com.simplesubscriptionmanager.data.SharingMemberEntity) -> Unit,
 ) {
     val avatarColors = listOf(Color(0xFFD9F5EA) to Color(0xFF00382A), Color(0xFFC0E9F8) to Color(0xFF001F29), Color(0xFFFFE0B2) to Color(0xFF422006))
+    val sortedMembers = members.sortedWith(
+        compareBy<com.simplesubscriptionmanager.data.SharingMemberEntity> { it.role != SharingRole.OWNER.name }
+            .thenBy { it.membership_id },
+    )
+    val currentMemberId = when (currentRole) {
+        SharingRole.OWNER -> sortedMembers.firstOrNull { it.role == SharingRole.OWNER.name }?.membership_id
+        SharingRole.MEMBER -> sortedMembers.singleOrNull { it.role == SharingRole.MEMBER.name }?.membership_id
+    }
     Card(
         modifier = Modifier.fillMaxWidth().testTag("sharing_member_container"),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
-        members.forEachIndexed { index, member ->
+        sortedMembers.forEachIndexed { index, member ->
             val name = member.label?.takeIf { it.isNotBlank() }
                 ?: if (member.role == SharingRole.OWNER.name) stringResource(R.string.sharing_owner_label) else stringResource(R.string.sharing_member_label)
+            val displayName = if (member.membership_id == currentMemberId) {
+                stringResource(R.string.sharing_current_user_name, name)
+            } else {
+                name
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().testTag("sharing_member_card_${member.membership_id}"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -272,17 +294,18 @@ private fun MemberCards(
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(name, style = MaterialTheme.typography.bodyLarge)
+                    Text(displayName, style = MaterialTheme.typography.titleMedium)
                     val isOwner = member.role == SharingRole.OWNER.name
                     Surface(
                         shape = MaterialTheme.shapes.small,
-                        color = if (isOwner) Color(0xFFFFE0B2) else Color(0xFFE7E8EA),
+                        color = if (isOwner) Color(0xFFFFF9C4) else Color(0xFFE7E8EA),
+                        border = if (isOwner) BorderStroke(1.dp, Color(0xFFFFCA28)) else null,
                     ) {
                         Text(
                             stringResource(if (isOwner) R.string.sharing_owner_label else R.string.sharing_member_label),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (isOwner) Color(0xFF7A4100) else Color(0xFF45464A),
+                            color = if (isOwner) Color(0xFF422006) else Color(0xFF45464A),
                         )
                     }
                 }
@@ -309,7 +332,7 @@ private fun MemberCards(
                     }
                 }
             }
-            if (index < members.lastIndex) HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp))
+            if (index < sortedMembers.lastIndex) HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp))
         }
     }
 }
@@ -433,10 +456,6 @@ private fun InviteContent(
         }
         state.preview != null -> {
             Text(stringResource(R.string.invite_label, state.preview.label), modifier = Modifier.testTag("invite_label"))
-            Text(stringResource(
-                R.string.invite_expires_at,
-                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(state.preview.expiresAt)),
-            ))
             Text(stringResource(R.string.invite_replaces_local_data))
             if (!state.preview.canAccept) {
                 Text(stringResource(R.string.invite_workspace_full), color = MaterialTheme.colorScheme.error)
