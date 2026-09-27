@@ -143,7 +143,11 @@ class SharingScreenTest {
         compose.setContent {
             SubscriptionManagerTheme {
                 SharingScreen(
-                    state = MainViewModel.SharingUiState(role = SharingRole.OWNER, members = listOf(member, owner)),
+                    state = MainViewModel.SharingUiState(
+                        role = SharingRole.OWNER,
+                        selfMembershipId = owner.membership_id,
+                        members = listOf(member, owner),
+                    ),
                     onUpdateMemberLabel = { id, _ -> updatedId = id; Result.success(Unit) },
                 )
             }
@@ -176,6 +180,7 @@ class SharingScreenTest {
                 SharingScreen(
                     state = MainViewModel.SharingUiState(
                         role = SharingRole.MEMBER,
+                        selfMembershipId = "00000000-0000-4000-8000-000000000002",
                         members = listOf(
                             SharingMemberEntity("00000000-0000-4000-8000-000000000001", "OWNER", "オーナー"),
                             SharingMemberEntity("00000000-0000-4000-8000-000000000002", "MEMBER", "自分"),
@@ -198,12 +203,13 @@ class SharingScreenTest {
     }
 
     @Test
-    fun memberDoesNotGuessCurrentUserWhenTwoMemberRowsExist() {
+    fun memberUsesRequesterMembershipWhenTwoMemberRowsExist() {
         compose.setContent {
             SubscriptionManagerTheme {
                 SharingScreen(
                     state = MainViewModel.SharingUiState(
                         role = SharingRole.MEMBER,
+                        selfMembershipId = "00000000-0000-4000-8000-000000000003",
                         members = listOf(
                             SharingMemberEntity("00000000-0000-4000-8000-000000000003", "MEMBER", "家族B"),
                             SharingMemberEntity("00000000-0000-4000-8000-000000000001", "OWNER", "オーナー"),
@@ -214,7 +220,8 @@ class SharingScreenTest {
             }
         }
 
-        compose.onAllNodes(hasText("（あなた）", substring = true)).assertCountEquals(0)
+        compose.onNodeWithText("家族B（あなた）").assertIsDisplayed()
+        compose.onAllNodes(hasText("（あなた）", substring = true)).assertCountEquals(1)
         val ownerTop = compose.onNodeWithTag("sharing_member_card_00000000-0000-4000-8000-000000000001").fetchSemanticsNode().boundsInRoot.top
         val memberTop = compose.onNodeWithTag("sharing_member_card_00000000-0000-4000-8000-000000000002").fetchSemanticsNode().boundsInRoot.top
         assertTrue(ownerTop < memberTop)

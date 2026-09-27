@@ -72,6 +72,18 @@ class SharingStartCoordinatorTest {
     }
 
     @Test
+    fun invalidSnapshotClearsUploadSoItIsNotRetried() = runTest {
+        val store = FakeStartStore(operation)
+        val api = FakeStartApi(snapshot(), invalidSnapshotOnActivate = true)
+        val coordinator = SharingStartCoordinator(api, store)
+
+        assertFalse(coordinator.start(SharingConsent("sharing-consent-v1", 10)).isSuccess)
+        assertEquals(null, store.operation)
+        assertTrue(store.recoveryCleared)
+        assertEquals(1, api.activateMutationIds.size)
+    }
+
+    @Test
     fun countValidationFailsBeforeAnyNetworkCall() = runTest {
         val store = FakeStartStore(operation, tooManyItems = true)
         val api = FakeStartApi(snapshot())
@@ -180,6 +192,7 @@ class SharingStartCoordinatorTest {
         id = workspaceId,
         revision = 1,
         role = SharingRole.OWNER,
+        selfMembershipId = "99999999-9999-4999-8999-999999999999",
         members = listOf(SharingMemberSnapshot("99999999-9999-4999-8999-999999999999", SharingRole.OWNER)),
         categories = listOf(SharingCategorySnapshot(categoryId, "動画", "#EF5350", createdAt = 1, updatedAt = 1)),
         subscriptions = listOf(SharingSubscriptionSnapshot(subscriptionId, "Example", BillingCycle.MONTHLY, 980, Currency.JPY, categoryId, Status.ACTIVE, createdAt = 1, updatedAt = 1)),
@@ -238,6 +251,7 @@ private class FakeStartApi(
     private val failSubscriptionChunkOnce: Boolean = false,
     private val rejectChunkAsIncomplete: Boolean = false,
     private val startAlreadyMember: Boolean = false,
+    private val invalidSnapshotOnActivate: Boolean = false,
 ) : SharingStartApi {
     val createMutationIds = mutableListOf<String>()
     val chunkMutationIds = mutableListOf<String>()
@@ -261,6 +275,9 @@ private class FakeStartApi(
     override suspend fun activate(workspaceId: String, uploadId: String, mutationId: String): SharingWorkspaceSnapshot {
         activateMutationIds += mutationId
         activateCalls++
+        if (invalidSnapshotOnActivate) {
+            throw SharingApiException(SharingApiFailureKind.NON_RETRYABLE, "invalid snapshot", 500, "INVALID_SNAPSHOT")
+        }
         if (failActivateOnce && activateCalls == 1) error("response lost")
         return snapshot.copy(members = listOf(com.simplesubscriptionmanager.data.SharingMemberSnapshot("99999999-9999-4999-8999-999999999999", SharingRole.OWNER)))
     }

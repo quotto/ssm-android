@@ -170,7 +170,7 @@ private fun OwnerSharingContent(
     )
     MemberCards(
         members = state.members,
-        currentRole = SharingRole.OWNER,
+        selfMembershipId = state.selfMembershipId,
         canManage = true,
         busy = state.busy || state.mutationBlockedReason != null,
         onEdit = { editMember = it },
@@ -225,7 +225,7 @@ private fun MemberSharingContent(state: MainViewModel.SharingUiState, onLeave: s
     )
     MemberCards(
         members = state.members,
-        currentRole = SharingRole.MEMBER,
+        selfMembershipId = state.selfMembershipId,
         canManage = false,
         busy = true,
         onEdit = {},
@@ -246,7 +246,7 @@ private fun MemberSharingContent(state: MainViewModel.SharingUiState, onLeave: s
 @Composable
 private fun MemberCards(
     members: List<com.simplesubscriptionmanager.data.SharingMemberEntity>,
-    currentRole: SharingRole,
+    selfMembershipId: String?,
     canManage: Boolean,
     busy: Boolean,
     onEdit: (com.simplesubscriptionmanager.data.SharingMemberEntity) -> Unit,
@@ -257,10 +257,6 @@ private fun MemberCards(
         compareBy<com.simplesubscriptionmanager.data.SharingMemberEntity> { it.role != SharingRole.OWNER.name }
             .thenBy { it.membership_id },
     )
-    val currentMemberId = when (currentRole) {
-        SharingRole.OWNER -> sortedMembers.firstOrNull { it.role == SharingRole.OWNER.name }?.membership_id
-        SharingRole.MEMBER -> sortedMembers.singleOrNull { it.role == SharingRole.MEMBER.name }?.membership_id
-    }
     Card(
         modifier = Modifier.fillMaxWidth().testTag("sharing_member_container"),
         shape = MaterialTheme.shapes.medium,
@@ -269,7 +265,7 @@ private fun MemberCards(
         sortedMembers.forEachIndexed { index, member ->
             val name = member.label?.takeIf { it.isNotBlank() }
                 ?: if (member.role == SharingRole.OWNER.name) stringResource(R.string.sharing_owner_label) else stringResource(R.string.sharing_member_label)
-            val displayName = if (member.membership_id == currentMemberId) {
+            val displayName = if (member.membership_id == selfMembershipId) {
                 stringResource(R.string.sharing_current_user_name, name)
             } else {
                 name

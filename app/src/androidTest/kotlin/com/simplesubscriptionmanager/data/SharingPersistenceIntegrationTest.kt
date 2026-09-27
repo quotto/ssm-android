@@ -49,6 +49,7 @@ class SharingPersistenceIntegrationTest {
             id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
             revision = 2,
             role = SharingRole.OWNER,
+            selfMembershipId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
             members = listOf(SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER, "オーナー")),
             categories = listOf(SharingCategorySnapshot(categoryId, "動画配信", "#EF5350", createdAt = 1_000, updatedAt = 2_000)),
             subscriptions = listOf(
@@ -68,6 +69,10 @@ class SharingPersistenceIntegrationTest {
         assertTrue(repository.applySnapshot(good).isSuccess)
         assertEquals("共有登録", database.subscriptionDao().findAllEntities().single().service_name)
         assertEquals("オーナー", database.sharingDao().getMembers().single().label)
+        assertEquals(good.selfMembershipId, repository.currentState()?.self_membership_id)
+
+        assertTrue(repository.applySnapshot(good.copy(selfMembershipId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc")).isFailure)
+        assertEquals(good.selfMembershipId, repository.currentState()?.self_membership_id)
 
         val invalid = good.copy(
             subscriptions = listOf(good.subscriptions.single().copy(categoryId = "33333333-3333-4333-8333-333333333333")),
@@ -84,6 +89,7 @@ class SharingPersistenceIntegrationTest {
             id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
             revision = 3,
             role = SharingRole.OWNER,
+            selfMembershipId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
             members = listOf(SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER)),
             categories = emptyList(),
             subscriptions = listOf(
@@ -123,6 +129,7 @@ class SharingPersistenceIntegrationTest {
         )))
         val shared = SharingWorkspaceSnapshot(
             id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", revision = 3, role = SharingRole.MEMBER,
+            selfMembershipId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
             members = listOf(
                 SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER),
                 SharingMemberSnapshot("cccccccc-cccc-4ccc-8ccc-cccccccccccc", SharingRole.MEMBER),
@@ -149,6 +156,7 @@ class SharingPersistenceIntegrationTest {
         val repository = SharingRepository(database)
         val snapshot = SharingWorkspaceSnapshot(
             id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", revision = 3, role = SharingRole.OWNER,
+            selfMembershipId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
             members = listOf(SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER)),
             categories = listOf(SharingCategorySnapshot(
                 "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "保持カテゴリ", "#42A5F5", 1, 1, 1,
@@ -182,7 +190,7 @@ class SharingPersistenceIntegrationTest {
                 workspace_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
                 role = SharingRole.OWNER.name,
                 workspace_revision = 4,
-                lifecycle_state = SharingLifecycleState.SHARED_OWNER.name,
+                lifecycle_state = SharingLifecycleState.SHARED_OWNER.name, self_membership_id = "00000000-0000-4000-8000-000000000001",
             ),
         )
         database.sharingDao().upsertOperation(
@@ -198,6 +206,7 @@ class SharingPersistenceIntegrationTest {
             id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
             revision = 5,
             role = SharingRole.MEMBER,
+            selfMembershipId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
             members = listOf(
                 SharingMemberSnapshot("cccccccc-cccc-4ccc-8ccc-cccccccccccc", SharingRole.OWNER, "オーナー"),
                 SharingMemberSnapshot("dddddddd-dddd-4ddd-8ddd-dddddddddddd", SharingRole.MEMBER, "参加者"),
@@ -281,6 +290,7 @@ class SharingPersistenceIntegrationTest {
             id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
             revision = 1,
             role = SharingRole.MEMBER,
+            selfMembershipId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
             members = listOf(
                 SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER, "所有者"),
                 SharingMemberSnapshot("cccccccc-cccc-4ccc-8ccc-cccccccccccc", SharingRole.MEMBER, "家族"),
@@ -375,6 +385,7 @@ class SharingPersistenceIntegrationTest {
             id = "00000000-0000-4000-8000-000000000010",
             revision = 3,
             role = SharingRole.OWNER,
+            selfMembershipId = "00000000-0000-4000-8000-000000000011",
             members = listOf(SharingMemberSnapshot("00000000-0000-4000-8000-000000000011", SharingRole.OWNER)),
             categories = listOf(SharingCategorySnapshot("00000000-0000-4000-8000-000000000030", "Food", "#EF5350", 2, 1, 2)),
             subscriptions = emptyList(),

@@ -59,7 +59,7 @@ class SharingJoinCoordinatorTest {
     @Test
     fun existingMembershipBlocksJoinWithoutNetwork() = runTest {
         val store = FakeJoinStore().also {
-            it.state = SharingStateEntity(workspace_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", role = "MEMBER", workspace_revision = 1, lifecycle_state = "SHARED_MEMBER")
+            it.state = SharingStateEntity(workspace_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", role = "MEMBER", workspace_revision = 1, lifecycle_state = "SHARED_MEMBER", self_membership_id = "00000000-0000-4000-8000-000000000001")
         }
         val api = FakeJoinApi(snapshot())
 
@@ -123,11 +123,34 @@ class SharingJoinCoordinatorTest {
         assertEquals(SharingOperationType.JOIN.name, retryableStore.operation?.operation_type)
     }
 
+    @Test
+    fun invalidSnapshotClearsJoinSoRecoverDoesNotRetryIt() = runTest {
+        val store = FakeJoinStore()
+        val api = FakeJoinApi(
+            snapshot(),
+            acceptError = SharingApiException(
+                SharingApiFailureKind.NON_RETRYABLE,
+                "invalid snapshot",
+                errorCode = "INVALID_SNAPSHOT",
+            ),
+        )
+        val coordinator = SharingJoinCoordinator(api, api, store)
+
+        assertFalse(coordinator.join(token).isSuccess)
+        assertEquals(null, store.operation)
+        assertTrue(coordinator.recover().isSuccess)
+        assertEquals(1, api.acceptMutationIds.size)
+    }
+
     private fun snapshot() = SharingWorkspaceSnapshot(
         id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         revision = 1,
         role = SharingRole.MEMBER,
-        members = listOf(SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER, "所有者")),
+        selfMembershipId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        members = listOf(
+            SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER, "所有者"),
+            SharingMemberSnapshot("cccccccc-cccc-4ccc-8ccc-cccccccccccc", SharingRole.MEMBER, "参加者"),
+        ),
         categories = emptyList(),
         subscriptions = emptyList(),
     )
@@ -152,7 +175,7 @@ private class FakeJoinStore : SharingJoinStore {
         applied = snapshot
         completed = completedOperation
         if (completedOperation) operation = null
-        state = SharingStateEntity(workspace_id = snapshot.id, role = snapshot.role.name, workspace_revision = snapshot.revision, lifecycle_state = "SHARED_MEMBER")
+        state = SharingStateEntity(workspace_id = snapshot.id, role = snapshot.role.name, workspace_revision = snapshot.revision, lifecycle_state = "SHARED_MEMBER", self_membership_id = "00000000-0000-4000-8000-000000000001")
         return Result.success(Unit)
     }
 }

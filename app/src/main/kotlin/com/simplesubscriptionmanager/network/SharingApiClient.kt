@@ -46,7 +46,7 @@ class SharingApiClient(
         if (!isJsonContentType(response.contentType) || response.body == null) {
             throw SharingApiException(SharingApiFailureKind.INVALID_RESPONSE, "Sharing response validation failed")
         }
-        return SharingJsonParser.parseWorkspace(response.body)
+        return SharingJsonParser.parseWorkspace(response.body).snapshot
     }
 
     suspend fun getWorkspaceSnapshot(): SharingWorkspaceSnapshot = getWorkspaceSnapshot(null)
@@ -157,6 +157,7 @@ class SharingApiClient(
 
     private fun classify(response: ApiHttpResponse): SharingApiException {
         val kind = when {
+            response.errorCode == "INVALID_SNAPSHOT" -> SharingApiFailureKind.NON_RETRYABLE
             response.statusCode == HttpURLConnection.HTTP_UNAUTHORIZED -> SharingApiFailureKind.AUTHENTICATION
             response.statusCode == HttpURLConnection.HTTP_GONE &&
                 response.errorCode in REVOCATION_CODES -> SharingApiFailureKind.REVOCATION

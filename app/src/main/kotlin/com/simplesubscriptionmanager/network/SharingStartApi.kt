@@ -3,6 +3,7 @@ package com.simplesubscriptionmanager.network
 import com.simplesubscriptionmanager.data.SharingCategorySnapshot
 import com.simplesubscriptionmanager.data.SharingSubscriptionSnapshot
 import com.simplesubscriptionmanager.data.sharingJsonString
+import com.simplesubscriptionmanager.data.SharingWorkspaceSnapshot
 
 data class SharingStartResponse(val workspaceId: String, val uploadId: String, val expiresAt: Long)
 
@@ -10,7 +11,7 @@ interface SharingStartApi {
     suspend fun startWorkspace(categoryCount: Int, subscriptionCount: Int, checksum: String, mutationId: String): SharingStartResponse
     suspend fun uploadCategoryChunk(workspaceId: String, uploadId: String, chunkIndex: Int, body: String, mutationId: String)
     suspend fun uploadSubscriptionChunk(workspaceId: String, uploadId: String, chunkIndex: Int, body: String, mutationId: String)
-    suspend fun activate(workspaceId: String, uploadId: String, mutationId: String): com.simplesubscriptionmanager.data.SharingWorkspaceSnapshot
+    suspend fun activate(workspaceId: String, uploadId: String, mutationId: String): SharingWorkspaceSnapshot
 }
 
 class SharingUploadClient(private val client: SharingApiClient) : SharingStartApi {
@@ -32,7 +33,7 @@ class SharingUploadClient(private val client: SharingApiClient) : SharingStartAp
     override suspend fun activate(workspaceId: String, uploadId: String, mutationId: String) = SharingJsonParser.parseWorkspace(
         client.request("POST", "/v1/sharing/workspaces/$workspaceId/uploads/$uploadId/activate", workspaceId = workspaceId, mutationId = mutationId).body
             ?: throw invalidResponse(),
-    )
+    ).snapshot
 
     companion object {
         fun categoryBody(items: List<SharingCategorySnapshot>): String = "{\"categories\":[${items.joinToString(",") { item -> "{\"id\":${sharingJsonString(item.id)},\"name\":${sharingJsonString(item.name)},\"color\":${sharingJsonString(item.color)}}" }}]}"

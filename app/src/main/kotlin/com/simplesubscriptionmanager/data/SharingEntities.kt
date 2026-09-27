@@ -10,6 +10,7 @@ data class SharingStateEntity(
     val role: String,
     val workspace_revision: Long,
     val lifecycle_state: String,
+    val self_membership_id: String,
     val last_sync_succeeded_at: Long? = null,
 )
 

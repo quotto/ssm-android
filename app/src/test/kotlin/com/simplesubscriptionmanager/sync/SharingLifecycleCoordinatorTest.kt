@@ -90,6 +90,7 @@ private class LifecycleStore(role: SharingRole) : SharingLifecycleStore {
     var state: SharingStateEntity? = SharingStateEntity(
         workspace_id = WORKSPACE, role = role.name, workspace_revision = 7,
         lifecycle_state = if (role == SharingRole.OWNER) SharingLifecycleState.SHARED_OWNER.name else SharingLifecycleState.SHARED_MEMBER.name,
+        self_membership_id = "00000000-0000-4000-8000-000000000001",
     )
     var operation: SharingOperationEntity? = null
     var reset = false

@@ -115,6 +115,12 @@ class SharingStartCoordinator(
             throw error
         } catch (error: Exception) {
             val operation = activeOperation
+            if (error is SharingApiException && error.errorCode == "INVALID_SNAPSHOT") {
+                operation?.create_mutation_id?.let { createId ->
+                    store.clearExpiredStartUpload(createId).getOrElse { return@withLock Result.failure(it) }
+                }
+                return@withLock Result.failure(error)
+            }
             if (error is SharingApiException && error.errorCode == "UPLOAD_INCOMPLETE" &&
                 operation?.expires_at != null && clock() - operation.expires_at >= 10 * 60 * 1_000L
             ) {

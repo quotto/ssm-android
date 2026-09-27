@@ -129,7 +129,7 @@ private class FakeCrudStore : SharingCrudStore {
     var operation: SharingOperationEntity? = null
     var applied: SharingWorkspaceSnapshot? = null
     private var sequence = 20
-    override suspend fun currentState() = SharingStateEntity(workspace_id = WORKSPACE_ID, role = "OWNER", workspace_revision = 1, lifecycle_state = "SHARED_OWNER")
+    override suspend fun currentState() = SharingStateEntity(workspace_id = WORKSPACE_ID, role = "OWNER", workspace_revision = 1, lifecycle_state = "SHARED_OWNER", self_membership_id = "00000000-0000-4000-8000-000000000001")
     override suspend fun pendingCrudOperation() = operation
     override suspend fun beginCrudOperation(type: SharingOperationType, targetItemId: String?, expectedRevision: Long?, requestBody: String): Result<SharingOperationEntity> = runCatching {
         check(operation == null)

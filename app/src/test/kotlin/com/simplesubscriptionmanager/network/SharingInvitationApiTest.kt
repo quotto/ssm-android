@@ -43,9 +43,11 @@ class SharingInvitationApiTest {
     }
 
     private fun snapshotJson() = """
-        {"workspaceId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","workspaceRevision":1,"role":"MEMBER",
-        "members":[{"membershipId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","role":"OWNER","label":"所有者"}],
-        "categories":[],"subscriptions":[]}
+        {"snapshot":{"workspaceId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","workspaceRevision":1,
+        "members":[{"membershipId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","role":"OWNER","label":"所有者"},
+        {"membershipId":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","role":"MEMBER","label":"参加者"}],
+        "categories":[],"subscriptions":[]},
+        "selfMembership":{"membershipId":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","role":"MEMBER"}}
     """.trimIndent()
 }
 

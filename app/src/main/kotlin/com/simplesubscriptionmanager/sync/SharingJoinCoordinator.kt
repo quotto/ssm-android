@@ -51,6 +51,10 @@ class SharingJoinCoordinator(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            if (error is SharingApiException && error.errorCode == "INVALID_SNAPSHOT") {
+                store.clearJoin().getOrElse { return@withLock Result.failure(it) }
+                return@withLock Result.failure(error)
+            }
             if (error is SharingApiException && error.errorCode == "INVITATION_UNAVAILABLE") {
                 return@withLock resolveUnavailable(error)
             }

@@ -23,6 +23,7 @@ class SharingApiClientTest {
         assertEquals("00000000-0000-4000-8000-000000000010", snapshot.id)
         assertEquals(7L, snapshot.revision)
         assertEquals("00000000-0000-4000-8000-000000000001", snapshot.members.single().membershipId)
+        assertEquals("00000000-0000-4000-8000-000000000001", snapshot.selfMembershipId)
         assertEquals("https://example.test/v1/sharing/workspace", transport.url)
         assertEquals("token-1", transport.token)
         assertEquals(
@@ -109,6 +110,15 @@ class SharingApiClientTest {
         )
         val revoked = runCatching { revokedClient.getWorkspaceSnapshot() }.exceptionOrNull() as SharingApiException
         assertEquals(SharingApiFailureKind.REVOCATION, revoked.kind)
+
+        val invalidSnapshotClient = SharingApiClient(
+            tokenProvider = IdTokenProvider { "token" },
+            transport = RecordingTransport(
+                ApiHttpResponse(500, "application/json", "{}", errorCode = "INVALID_SNAPSHOT"),
+            ),
+        )
+        val invalidSnapshot = runCatching { invalidSnapshotClient.getWorkspaceSnapshot() }.exceptionOrNull() as SharingApiException
+        assertEquals(SharingApiFailureKind.NON_RETRYABLE, invalidSnapshot.kind)
     }
 
     @Test
@@ -141,6 +151,33 @@ class SharingApiClientTest {
             SharingApiFailureKind.INVALID_RESPONSE,
             (runCatching { oversized.getWorkspaceSnapshot() }.exceptionOrNull() as SharingApiException).kind,
         )
+    }
+
+    @Test
+    fun `self membership must identify exactly one member with the same role`() = runBlocking {
+        val missing = validSnapshotJson().replace(
+            ",\n  \"selfMembership\":{\"membershipId\":\"00000000-0000-4000-8000-000000000001\",\"role\":\"OWNER\"}",
+            "",
+        )
+        val unknown = validSnapshotJson().replace(
+            "00000000-0000-4000-8000-000000000001\",\"role\":\"OWNER\"}",
+            "00000000-0000-4000-8000-000000000099\",\"role\":\"OWNER\"}",
+        )
+        val wrongRole = validSnapshotJson().replace(
+            "\"selfMembership\":{\"membershipId\":\"00000000-0000-4000-8000-000000000001\",\"role\":\"OWNER\"}",
+            "\"selfMembership\":{\"membershipId\":\"00000000-0000-4000-8000-000000000001\",\"role\":\"MEMBER\"}",
+        )
+
+        listOf(missing, unknown, wrongRole).forEach { body ->
+            val client = SharingApiClient(
+                tokenProvider = IdTokenProvider { "token" },
+                transport = RecordingTransport(ApiHttpResponse(200, "application/json", body)),
+            )
+            assertEquals(
+                SharingApiFailureKind.INVALID_RESPONSE,
+                (runCatching { client.getWorkspaceSnapshot() }.exceptionOrNull() as SharingApiException).kind,
+            )
+        }
     }
 
     @Test
@@ -302,13 +339,14 @@ class SharingApiClientTest {
     }
 
     private fun validSnapshotJson() = """
-        {
+        {"snapshot":{
           "workspaceId":"00000000-0000-4000-8000-000000000010",
           "workspaceRevision":7,
-          "role":"OWNER",
           "members":[{"membershipId":"00000000-0000-4000-8000-000000000001","role":"OWNER","label":null}],
           "categories":[{"id":"00000000-0000-4000-8000-000000000020","name":"動画","color":"#EF5350","revision":2,"createdAt":1000,"updatedAt":2000}],
           "subscriptions":[{"id":"00000000-0000-4000-8000-000000000030","serviceName":"動画サービス","billingCycle":"MONTHLY","amount":500,"currency":"JPY","categoryId":"00000000-0000-4000-8000-000000000020","status":"ACTIVE","revision":3,"createdAt":1000,"updatedAt":3000}]
+        },
+          "selfMembership":{"membershipId":"00000000-0000-4000-8000-000000000001","role":"OWNER"}
         }
     """.trimIndent()
 }

@@ -13,6 +13,8 @@ const val MAX_SHARED_CATEGORIES = 100
 const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
 
 enum class SharingRole { OWNER, MEMBER }
+data class SelfMembership(val membershipId: String, val role: SharingRole)
+data class WorkspaceStateResponse(val snapshot: SharingWorkspaceSnapshot, val selfMembership: SelfMembership)
 enum class SharingLifecycleState { SHARED_OWNER, SHARED_MEMBER, REVOCATION_PENDING }
 enum class SharingOperationType {
     START_UPLOAD,
@@ -66,6 +68,7 @@ data class SharingWorkspaceSnapshot(
     val members: List<SharingMemberSnapshot>,
     val categories: List<SharingCategorySnapshot>,
     val subscriptions: List<SharingSubscriptionSnapshot>,
+    val selfMembershipId: String? = null,
 )
 
 typealias SharingSnapshot = SharingWorkspaceSnapshot
@@ -117,6 +120,11 @@ object SharingSnapshotValidator {
                 require(label == label.trim()) { "参加者ラベルの前後空白は許可されません" }
                 require(label.codePointCount(0, label.length) in 1..30) { "参加者ラベルは1〜30文字で入力してください" }
                 require(label.codePoints().noneMatch { Character.isISOControl(it) }) { "参加者ラベルに制御文字は使用できません" }
+            }
+        }
+        snapshot.selfMembershipId?.let { selfMembershipId ->
+            require(snapshot.members.count { it.membershipId == selfMembershipId && it.role == snapshot.role } == 1) {
+                "要求者のmembership情報がメンバー一覧と一致しません"
             }
         }
         SharingLimits.validateCounts(snapshot.subscriptions.size, snapshot.categories.size).getOrThrow()

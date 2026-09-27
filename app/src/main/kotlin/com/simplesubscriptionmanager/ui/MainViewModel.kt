@@ -138,6 +138,7 @@ class MainViewModel(
     enum class SharingStartError { EXPIRED, API_FAILED }
     data class SharingUiState(
         val role: SharingRole? = null,
+        val selfMembershipId: String? = null,
         val members: List<com.simplesubscriptionmanager.data.SharingMemberEntity> = emptyList(),
         val pendingOperationType: SharingOperationType? = null,
         val busy: Boolean = false,
@@ -288,11 +289,17 @@ class MainViewModel(
     private suspend fun refreshSharingStatus() {
         val repository = sharingRepository ?: return
         val state = repository.currentState()
+        val members = if (state == null) emptyList() else repository.currentMembers()
         val pending = repository.pendingOperation()?.operation_type
             ?.let { runCatching { SharingOperationType.valueOf(it) }.getOrNull() }
         _sharingUiState.value = _sharingUiState.value.copy(
-            role = state?.role?.let { runCatching { SharingRole.valueOf(it) }.getOrNull() },
-            members = if (state == null) emptyList() else repository.currentMembers(),
+            role = state?.let { current ->
+                members.singleOrNull {
+                    it.membership_id == current.self_membership_id && it.role == current.role
+                }?.role?.let { runCatching { SharingRole.valueOf(it) }.getOrNull() }
+            },
+            selfMembershipId = state?.self_membership_id,
+            members = members,
             pendingOperationType = pending,
             mutationBlockedReason = sharingCoordinator?.canMutate()?.takeUnless { it.allowed }?.reason,
         )

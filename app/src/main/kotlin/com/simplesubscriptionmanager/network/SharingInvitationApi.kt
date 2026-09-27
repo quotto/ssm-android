@@ -36,7 +36,7 @@ class SharingInvitationApiClient(
             mutationId = mutationId,
         )
         if (!isJson(response.contentType) || response.body == null) throw invalidResponse()
-        return SharingJsonParser.parseWorkspace(response.body)
+        return SharingJsonParser.parseWorkspace(response.body).snapshot
     }
 
     private fun validateToken(token: String) {

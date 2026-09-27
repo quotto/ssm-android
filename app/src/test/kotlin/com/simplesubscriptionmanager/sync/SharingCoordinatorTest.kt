@@ -142,7 +142,7 @@ class SharingCoordinatorTest {
         workspace_id = "00000000-0000-4000-8000-000000000010",
         role = SharingRole.OWNER.name,
         workspace_revision = 1,
-        lifecycle_state = SharingLifecycleState.SHARED_OWNER.name,
+        lifecycle_state = SharingLifecycleState.SHARED_OWNER.name, self_membership_id = "00000000-0000-4000-8000-000000000001",
     )
 
     private class FakeApi(

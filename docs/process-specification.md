@@ -181,7 +181,7 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 | --- | --- |
 | `subscriptions` | nullable `server_revision`。LOCAL_ONLYではNULL、共有snapshotでは1以上 |
 | `categories` | nullable `server_revision`、ServerのcreatedAt/updatedAtが必要ならnullable列 |
-| `sharing_state` | 単一行。workspace ID、role、workspace revision、状態、最終同期成功時刻 |
+| `sharing_state` | 単一行。workspace ID、要求者membership ID、role、workspace revision、状態、最終同期成功時刻 |
 | `sharing_members` | membership ID、role、参加者ラベル。完全snapshotごとに全置換 |
 | `sharing_operation` | 共有開始・参加・削除の回復状態。workspace/upload ID、有効期限、checksum、chunk進捗、操作別mutation ID、expected workspace revision。招待tokenは保存しない。通常CRUDの検証済みrequest bodyは、同一mutation IDで厳密に再送する間だけ保持する |
 
@@ -191,7 +191,8 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 
 - workspace、membership、category、subscriptionのIDがUUIDで、各集合内に重複しない。
 - workspace revisionと全item revisionが1〜9,007,199,254,740,991である。
-- membersは1〜3件、OWNERが正確に1件で、snapshot roleが`OWNER`または`MEMBER`である。
+- membersは1〜3件、OWNERが正確に1件である。`selfMembership`のmembership IDとroleがmembers内の正確に1件と一致する。
+- Serverが`INVALID_SNAPSHOT`を返した場合は非再試行エラーとして扱い、保存済みの操作を終端して同じmutationを自動再送しない。
 - カテゴリは100件以下、サブスクリプションは1,000件以下で、名称は1〜100 Unicode code point、制御文字と末尾空白を含まない。Android要件では先頭空白を許容する。
 - カテゴリ名は既存検証後の完全一致で重複せず、色は標準12色である。
 - subscriptionの列挙値、0〜100,000,000の安全な整数、カテゴリ参照、ID重複を検証する。
@@ -217,10 +218,10 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 | 共有開始準備 | `POST /v1/sharing/workspaces` | workspace/upload情報を一時保持 |
 | カテゴリupload | `PUT .../categories/{chunkIndex}` | 全chunk成功までLOCAL_ONLY維持 |
 | subscription upload | `PUT .../subscriptions/{chunkIndex}` | 全chunk成功までLOCAL_ONLY維持 |
-| activate | `POST .../activate` | snapshotを原子的保存後OWNERへ遷移 |
-| snapshot | `GET /v1/sharing/workspace` | 完全検証後にRoom置換 |
+| activate | `POST .../activate` | `{ snapshot, selfMembership }`を原子的保存後OWNERへ遷移 |
+| snapshot | `GET /v1/sharing/workspace` | `{ snapshot, selfMembership }`を完全検証後にRoom置換 |
 | 招待preview | `GET /v1/sharing/invitations/{token}` | labelと参加可否を表示する。`expiresAt`は応答検証に使用するが、共有自体の期限との誤解を避けるため画面には表示しない |
-| 招待accept | `POST .../{token}/accept` | snapshot保存後MEMBERへ遷移 |
+| 招待accept | `POST .../{token}/accept` | `{ snapshot, selfMembership }`保存後MEMBERへ遷移 |
 | CRUD | `/v1/sharing/categories`、`subscriptions` | 応答revisionを反映後に同期要求 |
 | member更新・削除 | `/v1/sharing/members/{membershipId}` | OWNER画面を同期 |
 | 自主解除 | `POST /v1/sharing/leave` | 成功後に共有対象を初期化 |

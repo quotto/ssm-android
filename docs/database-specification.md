@@ -134,12 +134,13 @@ API要求はHTTPSのGETだけを用い、`Authorization: Bearer <Firebase ID tok
 | --- | --- | --- |
 | `state_id` | INTEGER PK、常に1 | 単一行キー |
 | `workspace_id` | TEXT NOT NULL、UUID | 現在または回復対象workspace |
+| `self_membership_id` | TEXT NOT NULL、UUID | 最後にServerで確認した要求者自身のmembership ID。`sharing_members`の正確に1件と一致する |
 | `role` | TEXT NOT NULL、`OWNER` / `MEMBER` | 最後にServerで確認したrole |
 | `workspace_revision` | INTEGER NOT NULL、1以上 | 最後に完全保存したrevision |
 | `lifecycle_state` | TEXT NOT NULL | `SHARED_OWNER`、`SHARED_MEMBER`、`REVOCATION_PENDING` |
 | `last_sync_succeeded_at` | INTEGER NULL | 端末時刻のepoch millis。鮮度表示専用 |
 
-roleやlifecycle stateはUI権限の表示に使用できるが、Server認可の根拠にはしない。
+要求者membership ID、role、lifecycle stateはUIの本人表示と権限表示に使用できるが、Server認可の根拠にはしない。
 
 ### 7.2 sharing_operation
 

@@ -180,6 +180,8 @@ class SharingRepository(
         completedOperation: Boolean,
     ): Result<Unit> {
         SharingSnapshotValidator.validate(snapshot).getOrElse { return Result.failure(it) }
+        val selfMembershipId = snapshot.selfMembershipId
+            ?: return Result.failure(IllegalArgumentException("要求者のmembership情報がありません"))
         return runCatching {
             database.withTransaction {
                 val currentRevision = sharingDao.getState()?.workspace_revision
@@ -226,6 +228,7 @@ class SharingRepository(
                             SharingRole.OWNER -> SharingLifecycleState.SHARED_OWNER.name
                             SharingRole.MEMBER -> SharingLifecycleState.SHARED_MEMBER.name
                         },
+                        self_membership_id = selfMembershipId,
                         last_sync_succeeded_at = System.currentTimeMillis(),
                     ),
                 )

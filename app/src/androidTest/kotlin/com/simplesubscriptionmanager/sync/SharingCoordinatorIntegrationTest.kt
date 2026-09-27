@@ -42,7 +42,7 @@ class SharingCoordinatorIntegrationTest {
                 workspace_id = workspaceId,
                 role = SharingRole.OWNER.name,
                 workspace_revision = 1,
-                lifecycle_state = "SHARED_OWNER",
+                lifecycle_state = "SHARED_OWNER", self_membership_id = "00000000-0000-4000-8000-000000000001",
             ),
         )
         val categoryId = database.categoryDao().findByName("動画配信")!!.id
@@ -50,6 +50,7 @@ class SharingCoordinatorIntegrationTest {
             id = workspaceId,
             revision = 2,
             role = SharingRole.OWNER,
+            selfMembershipId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
             members = listOf(
                 SharingMemberSnapshot(
                     membershipId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
