@@ -129,10 +129,31 @@ class SharingScreenTest {
         }
 
         compose.onNodeWithTag("sharing_leave").performClick()
+        compose.onNodeWithText("共有サブスクリプションおよびカテゴリアクセスできなくなり、端末上のサブスクリプションとカテゴリはリセットされます。").assertIsDisplayed()
         assertEquals(0, leaves)
         compose.onNodeWithTag("sharing_confirm_action").performClick()
         compose.waitForIdle()
         assertEquals(1, leaves)
+    }
+
+    @Test
+    fun memberRemovalExplainsRemoteAccessAndLocalReset() {
+        val owner = SharingMemberEntity("00000000-0000-4000-8000-000000000001", "OWNER", "自分")
+        val member = SharingMemberEntity("00000000-0000-4000-8000-000000000002", "MEMBER", "家族")
+        compose.setContent {
+            SubscriptionManagerTheme {
+                SharingScreen(
+                    state = MainViewModel.SharingUiState(
+                        role = SharingRole.OWNER,
+                        selfMembershipId = owner.membership_id,
+                        members = listOf(owner, member),
+                    ),
+                )
+            }
+        }
+
+        compose.onNodeWithTag("sharing_remove_member_${member.membership_id}").performClick()
+        compose.onNodeWithText("削除されたメンバーは共有サブスクリプションおよびカテゴリにアクセスできなくなり、端末上のサブスクリプションとカテゴリはリセットされます。").assertIsDisplayed()
     }
 
     @Test

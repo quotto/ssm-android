@@ -6,7 +6,7 @@
     <string name="sharing_current_user_name">%1$s（あなた）</string>
     <string name="sharing_remove_member">メンバーを削除</string>
     <string name="sharing_edit_member">参加者名を変更</string>
-    <string name="sharing_remove_member_message">このメンバーのアクセス権を直ちに失効します。共有データは保持されます。</string>
+    <string name="sharing_remove_member_message">削除されたメンバーは共有サブスクリプションおよびカテゴリにアクセスできなくなり、端末上のサブスクリプションとカテゴリはリセットされます。</string>
     <string name="sharing_create_invitation">+新規招待</string>
     <string name="sharing_new_invitation">新規招待</string>
     <string name="sharing_invitation_description">以下のリンクまたはQRコードから参加できます</string>
@@ -19,7 +19,7 @@
     <string name="sharing_show_qr">QRコードを表示</string>
     <string name="sharing_close">閉じる</string>
     <string name="sharing_leave">共有を解除</string>
-    <string name="sharing_leave_message">共有を解除すると、この端末の共有サブスクリプションとカテゴリは削除され、初期カテゴリに戻ります。</string>
+    <string name="sharing_leave_message">共有サブスクリプションおよびカテゴリアクセスできなくなり、端末上のサブスクリプションとカテゴリはリセットされます。</string>
     <string name="sharing_delete_cloud">クラウドデータを削除</string>
     <string name="sharing_delete_all">すべての共有を削除</string>
     <string name="sharing_delete_cloud_message">共有データと招待を削除します。登録サブスクリプション、カテゴリはクラウドから削除され、端末上のローカルデータとして保持されます。</string>
