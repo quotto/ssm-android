@@ -330,7 +330,7 @@ private fun MemberCards(
                             }
                         }
                         if (member.role == SharingRole.MEMBER.name) {
-                            Spacer(Modifier.size(8.dp))
+                            Spacer(Modifier.size(16.dp))
                             Surface(
                                 shape = MaterialTheme.shapes.small,
                                 color = Color(MaterialTheme.colorScheme.errorContainer.value),
@@ -350,7 +350,7 @@ private fun MemberCards(
                             }
                             Spacer(Modifier.size(8.dp))
                         } else {
-                            Spacer(Modifier.size(48.dp))
+                            Spacer(Modifier.size(56.dp))
                         }
                     }
                 }
