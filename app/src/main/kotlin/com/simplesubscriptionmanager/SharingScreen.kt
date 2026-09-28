@@ -61,6 +61,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.Create
 import com.simplesubscriptionmanager.data.SharingRole
 import com.simplesubscriptionmanager.data.SharingOperationType
 import com.simplesubscriptionmanager.network.SharingInvitationCreated
@@ -294,34 +296,59 @@ private fun MemberCards(
                     val isOwner = member.role == SharingRole.OWNER.name
                     Surface(
                         shape = MaterialTheme.shapes.small,
-                        color = if (isOwner) Color(0xFFFFF9C4) else Color(0xFFE7E8EA),
-                        border = if (isOwner) BorderStroke(1.dp, Color(0xFFFFCA28)) else null,
+                        color = if (isOwner) Color(0xFFFFF7ED) else Color(0xFFF3F4F6),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isOwner)  Color(0xFFF97316) else Color(0xFF6B7280)
+                        ),
                     ) {
                         Text(
                             stringResource(if (isOwner) R.string.sharing_owner_label else R.string.sharing_member_label),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (isOwner) Color(0xFF422006) else Color(0xFF45464A),
+                            color = if (isOwner) Color(0xFFF97316) else Color(0xFF6B7280),
                         )
                     }
                 }
                 if (canManage) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
-                        IconButton(
-                            onClick = { onEdit(member) }, enabled = !busy,
-                            modifier = Modifier.size(48.dp).testTag("sharing_edit_member_${member.membership_id}"),
-                        ) { Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.sharing_edit_member)) }
-                        if (member.role == SharingRole.MEMBER.name) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = Color(0xFFF3F4F6),
+                            border = null
+                        ) {
                             IconButton(
-                                onClick = { onRemove(member) }, enabled = !busy,
-                                modifier = Modifier.size(48.dp).testTag("sharing_remove_member_${member.membership_id}"),
+                                onClick = { onEdit(member) }, enabled = !busy,
+                                modifier = Modifier.size(32.dp)
+                                    .testTag("sharing_edit_member_${member.membership_id}"),
                             ) {
                                 Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = stringResource(R.string.sharing_remove_member),
-                                    tint = MaterialTheme.colorScheme.error,
+                                    Icons.Outlined.Create,
+                                    contentDescription = stringResource(R.string.sharing_edit_member),
+                                    tint = Color(0xFF6B7280)
                                 )
                             }
+                        }
+                        if (member.role == SharingRole.MEMBER.name) {
+                            Spacer(Modifier.size(8.dp))
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = Color(MaterialTheme.colorScheme.errorContainer.value),
+                                border = null
+                            ) {
+                                IconButton(
+                                    onClick = { onRemove(member) }, enabled = !busy,
+                                    modifier = Modifier.size(32.dp)
+                                        .testTag("sharing_remove_member_${member.membership_id}"),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Clear,
+                                        contentDescription = stringResource(R.string.sharing_remove_member),
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.size(8.dp))
                         } else {
                             Spacer(Modifier.size(48.dp))
                         }
