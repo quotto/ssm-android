@@ -165,6 +165,8 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 - ネットワーク利用可否だけでデータを消さない。オフライン判定は操作抑止の補助であり、最終的な成功・失敗はAPI結果で決める。
 - 401はID tokenを1回だけ更新して同じ要求を再送する。再度401なら認証エラーとして保持し、初期化しない。
 - 429、503、通信切断、タイムアウトは再試行可能とする。mutationは同じmutation ID・body・expectedRevisionでだけ再送する。
+- Firebaseの匿名ユーザーが存在しない場合は新しい匿名UIDを発行する。過去UIDのmembershipへ自動的に関連付けず、共有中のRoomキャッシュはServerが新UIDに対して`SHARING_REVOKED`または`WORKSPACE_DELETED`を明示するまで維持する。明示失効後は通常の失効初期化を行い、OWNER権限の復旧や移譲は行わない。
+- coroutineのキャンセルは上位へ伝播し、その場でAPI要求を自動再送しない。結果不明の永続化済みmutationは操作行を維持し、次回回復時に同じmutation ID・body・expected revisionで再送する。GETとmutationの一時失敗も即時ループせず、次の明示操作またはライフサイクル同期で再試行する。
 - 通常CRUDも送信前にmutation ID、操作種別、対象ID、検証済みrequest body、expected revisionを`sharing_operation`へ保存する。応答喪失またはプロセス再生成後は同じ内容で再送する。成功応答とRoom反映が完了した後だけ操作行を削除する。
 
 ### 7.6 競合
@@ -237,11 +239,22 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 
 期待値は`sha256:361e159640380c76ac07300d10178303e0197ca2a7fb19e90c3777c67ebe69a3`とする。
 
-この正規化定義と共通テストベクターはServer `openapi.yaml`にも追加する必要がある。AndroidはServer契約へテストベクターが追加され、両実装で同じdigestを確認できるまで初回uploadを完成扱いにしない。
+AndroidとServerは、同じキー順、ID昇順、ECMAScript互換文字列escape、UTF-8 SHA-256を実装している。Androidは上記固定ベクター、Serverは入力順を入れ替えたchecksumテストで決定性を検証する。
 
-Server実装は現在名称の先頭空白も拒否するが、AndroidのAR-DATA-001-2は末尾空白だけを除去し、先頭空白を有効としている。既存の有効なローカルデータを欠落なく共有できるよう、Server入力・snapshot契約を「制御文字禁止、末尾空白禁止、先頭空白許容」へ合わせる必要がある。契約が一致するまで共有開始を完成扱いにしない。
+Server仕様は名称を「末尾空白正規化後」と定義して先頭空白を許容する。一方、2026-10-01にServer `main`（要求者membership契約 `9ad5829`）を照合した時点では`src/sharing/upload.ts`の`validText`が`trim()`一致を要求しており、AndroidのAR-DATA-001-2と実装が一致しない。Server修正がstagingへ反映されるまで、先頭空白を含む有効なローカル名称の共有開始は結合確認未完了として扱う。
 
-#### 7.8.3 エラー対応
+#### 7.8.3 契約レビュー記録
+
+2026-10-01にServer #63の承認済み仕様、要求者membership変更 `9ad5829`、Static Assets構成 `c8dfe47`とAndroid実装を照合した。
+
+- 認証はFirebase匿名ID token、401時の強制更新1回、UID消失時の新規匿名UID、明示失効までのキャッシュ維持で一致する。
+- workspace、member、invite、snapshot envelope、CRUD、leave、deleteのpath、header、成功DTO、revisionと件数上限は一致する。
+- mutation receiptの24時間、同一mutation ID・body・revisionによる結果不明要求の回復、キャンセル時の操作行維持は一致する。
+- エラー分類は7.8.4の対応表に従う。`INVALID_SNAPSHOT`だけは500でも非再試行とし、その他の500、503、429、通信切断とtimeoutはデータを維持して再試行可能とする。
+- App Linksは環境別API hostnameの`/invite/{token}`、公開`/.well-known/assetlinks.json`、Android側のhost・path・token再検証で一致する。
+- 未解消差異は名称の先頭空白だけであり、Server側修正とstaging結合確認を#81の最終承認条件とする。
+
+#### 7.8.4 エラー対応
 
 | code / status | 分類 | UI・状態処理 |
 | --- | --- | --- |
