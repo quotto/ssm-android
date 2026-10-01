@@ -51,7 +51,7 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 | `created_at` | INTEGER | 可 | UTC Unixミリ秒 | LOCAL_ONLYではNULL可。共有snapshot保存時はServer値。 |
 | `updated_at` | INTEGER | 可 | UTC Unixミリ秒 | LOCAL_ONLYではNULL可。共有snapshot保存時はServer値。 |
 
-新規DB作成時に「動画配信 / #EF5350」と「AIアシスタント / #9CCC65」を一度だけ投入する。
+新規DB作成時と共有失効後の端末初期化時に、要件AR-DATA-007の16カテゴリを同一の固定ID、名称、色で投入する。カテゴリマスターはサーバーのプリセットと同期しない。カテゴリの画面上の並びは名前順であり、サーバー側カテゴリの表示順を保存しない。
 
 ### 3.3 presets
 
@@ -231,7 +231,7 @@ snapshot適用時に`sharing_state`と同じトランザクションで全置換
 
 - snapshot適用: DTO全件検証後、subscriptions、categories、sharing_state、sharing_membersの置換を1トランザクションで行い、完了したsharing_operationとupload表を削除する。失敗時は旧完全版とoperationを維持する。
 - 共有開始: 既存データからupload固定スナップショット、chunk計画、sharing operationを1トランザクションで作成する。
-- 失効初期化: subscriptions、categories、sharing_state、sharing_operation、upload表を削除し、初期カテゴリ2件を同じトランザクションで再投入する。presets、preset_sync_state、Preferences DataStoreは変更しない。
+- 失効初期化: subscriptions、categories、sharing_state、sharing_operation、upload表を削除し、AR-DATA-007の初期カテゴリ16件を同じトランザクションで再投入する。presets、preset_sync_state、Preferences DataStoreは変更しない。
 - OWNER cloud delete成功・回復: subscriptionsとcategoriesを維持して`server_revision`だけNULLに戻し、共有関連表を削除する。
 
 ### 7.8 Preferences DataStore追加キー

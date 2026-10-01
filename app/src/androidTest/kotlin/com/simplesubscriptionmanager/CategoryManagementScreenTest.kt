@@ -174,9 +174,9 @@ class CategoryManagementScreenTest {
         }
 
         val palette = composeRule.onNodeWithTag("category_editor_color_palette").fetchSemanticsNode().boundsInRoot
-        val first = composeRule.onNodeWithTag("category_editor_color_#EF5350").fetchSemanticsNode().boundsInRoot
-        val second = composeRule.onNodeWithTag("category_editor_color_#EC407A").fetchSemanticsNode().boundsInRoot
-        val fourth = composeRule.onNodeWithTag("category_editor_color_#5C6BC0").fetchSemanticsNode().boundsInRoot
+        val first = composeRule.onNodeWithTag("category_editor_color_#78909C").fetchSemanticsNode().boundsInRoot
+        val second = composeRule.onNodeWithTag("category_editor_color_#29B6F6").fetchSemanticsNode().boundsInRoot
+        val fourth = composeRule.onNodeWithTag("category_editor_color_#26C6DA").fetchSemanticsNode().boundsInRoot
         val leftSpace = first.left - palette.left
         val betweenSpace = second.left - first.right
         val rightSpace = palette.right - fourth.right

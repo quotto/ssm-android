@@ -24,8 +24,8 @@ class CategoryDomainTest {
     }
 
     @Test
-    fun `exactly twelve standard colors are accepted and pastel colors are not storable`() {
-        assertEquals(12, CATEGORY_COLORS.size)
+    fun `exactly sixteen standard colors are accepted and pastel colors are not storable`() {
+        assertEquals(16, CATEGORY_COLORS.size)
         assertTrue("#FFCDD2" !in CATEGORY_COLORS)
         assertTrue("#D7CCC8" !in CATEGORY_COLORS)
         CATEGORY_COLORS.forEach { color ->
@@ -52,6 +52,10 @@ class CategoryDomainTest {
         assertEquals("#FFF9C4", categoryListBackgroundColor("#FFCA28"))
         assertEquals("#FFE0B2", categoryListBackgroundColor("#FFA726"))
         assertEquals("#D7CCC8", categoryListBackgroundColor("#8D6E63"))
+        assertEquals("#D1C4E9", categoryListBackgroundColor("#7E57C2"))
+        assertEquals("#B3E5FC", categoryListBackgroundColor("#29B6F6"))
+        assertEquals("#A5D6A7", categoryListBackgroundColor("#43A047"))
+        assertEquals("#CFD8DC", categoryListBackgroundColor("#78909C"))
         assertEquals("#BBDEFB", categoryListBackgroundColor("#42a5f5"))
     }
 

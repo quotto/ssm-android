@@ -119,6 +119,7 @@
     <string name="preset_icon">選</string>
     <string name="preset_search_heading">プリセット検索</string>
     <string name="preset_search_prompt">保存済みプリセットを検索できます</string>
+    <string name="preset_information_notice">掲載情報には誤りが含まれる可能性があります。</string>
     <string name="preset_search_hint">サービス名・プラン名・カテゴリ名を検索</string>
     <string name="preset_category_filter">カテゴリで絞り込み</string>
     <string name="preset_category_selected">カテゴリ: %1$s</string>
