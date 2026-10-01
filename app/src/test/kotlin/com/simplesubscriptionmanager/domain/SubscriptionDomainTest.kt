@@ -10,6 +10,9 @@ class SubscriptionDomainTest {
     @Test
     fun `service name is trimmed and control characters are rejected`() {
         assertEquals("動画", validateName("動画  ").getOrNull())
+        assertTrue(validateName(" 動画").isFailure)
+        assertTrue(validateName("\u00A0動画").isFailure)
+        assertEquals("動画", validateName("動画\u00A0").getOrNull())
         assertTrue(validateName("動画\n").isFailure)
         assertTrue(validateName("a".repeat(101)).isFailure)
     }
@@ -92,9 +95,9 @@ class SubscriptionDomainTest {
 
     @Test
     fun `subscription validation normalizes service and optional category`() {
-        val input = Subscription(" 動画  ", BillingCycle.MONTHLY, 0, Currency.JPY, categoryName = "   ")
+        val input = Subscription("動画  ", BillingCycle.MONTHLY, 0, Currency.JPY, categoryName = "   ")
         val normalized = validateSubscription(input).getOrThrow()
-        assertEquals(" 動画", normalized.serviceName)
+        assertEquals("動画", normalized.serviceName)
         assertEquals(null, normalized.categoryName)
     }
 

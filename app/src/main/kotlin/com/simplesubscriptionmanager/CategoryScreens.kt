@@ -294,8 +294,9 @@ internal fun CategoryEditorScreen(
     var conflictLatest by remember(existing?.id) { mutableStateOf<com.simplesubscriptionmanager.data.SharingCategorySnapshot?>(null) }
     var duplicateSaveError by rememberSaveable(existing?.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val normalizedName = name.trimEnd()
-    val validationError = validateName(name).exceptionOrNull()?.message
+    val validatedName = validateName(name)
+    val normalizedName = validatedName.getOrNull().orEmpty()
+    val validationError = validatedName.exceptionOrNull()?.message
     val duplicate = categories.any { it.id != existing?.id && it.name == normalizedName }
     val errorText = if (duplicate || duplicateSaveError) stringResource(R.string.category_duplicate) else validationError
     val dirty = normalizedName != existing?.name.orEmpty() || color != (existing?.color ?: DEFAULT_CATEGORY_COLOR)

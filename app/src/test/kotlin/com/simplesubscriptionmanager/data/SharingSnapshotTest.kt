@@ -70,6 +70,36 @@ class SharingSnapshotTest {
     }
 
     @Test
+    fun `shared category and subscription names reject leading whitespace`() {
+        val base = SharingWorkspaceSnapshot(
+            id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            revision = 1,
+            role = SharingRole.OWNER,
+            members = listOf(SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER)),
+            categories = listOf(category),
+            subscriptions = listOf(
+                SharingSubscriptionSnapshot(
+                    id = "22222222-2222-4222-8222-222222222222",
+                    serviceName = "Example",
+                    billingCycle = BillingCycle.MONTHLY,
+                    amount = 1,
+                    currency = Currency.JPY,
+                    categoryId = category.id,
+                    status = Status.ACTIVE,
+                    createdAt = 1,
+                    updatedAt = 1,
+                ),
+            ),
+        )
+
+        assertTrue(SharingSnapshotValidator.validate(base.copy(categories = listOf(category.copy(name = " 動画")))).isFailure)
+        assertTrue(SharingSnapshotValidator.validate(base.copy(subscriptions = listOf(base.subscriptions.single().copy(serviceName = " Example")))).isFailure)
+        assertTrue(SharingSnapshotValidator.validateUploadItems(listOf(category.copy(name = " 動画")), emptyList()).isFailure)
+        assertTrue(SharingSnapshotValidator.validateUploadItems(emptyList(), listOf(base.subscriptions.single().copy(categoryId = null, serviceName = " Example"))).isFailure)
+        assertTrue(SharingSnapshotValidator.validateUploadItems(listOf(category.copy(name = "\u00A0動画")), emptyList()).isFailure)
+    }
+
+    @Test
     fun `snapshot limits are inclusive and reject the next item`() {
         assertTrue(SharingLimits.validateCounts(1_000, 100).isSuccess)
         assertTrue(SharingLimits.validateCounts(1_001, 100).isFailure)

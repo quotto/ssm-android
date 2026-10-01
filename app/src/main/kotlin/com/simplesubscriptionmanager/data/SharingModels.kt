@@ -3,6 +3,7 @@ package com.simplesubscriptionmanager.data
 import com.simplesubscriptionmanager.domain.BillingCycle
 import com.simplesubscriptionmanager.domain.Currency
 import com.simplesubscriptionmanager.domain.Status
+import com.simplesubscriptionmanager.domain.hasNameBoundaryWhitespace
 import com.simplesubscriptionmanager.domain.validateCategory
 import com.simplesubscriptionmanager.domain.validateSubscription
 import java.nio.charset.StandardCharsets
@@ -134,7 +135,7 @@ object SharingSnapshotValidator {
         snapshot.categories.forEach { category ->
             requireUuid(category.id, "カテゴリID")
             requireRevision(category.revision, "カテゴリ revision")
-            require(category.name == category.name.trimEnd()) { "カテゴリ名の末尾空白は許可されません" }
+            require(!category.name.hasNameBoundaryWhitespace()) { "カテゴリ名の先頭・末尾空白は許可されません" }
             validateCategory(
                 com.simplesubscriptionmanager.domain.Category(
                     id = category.id,
@@ -150,7 +151,7 @@ object SharingSnapshotValidator {
         snapshot.subscriptions.forEach { subscription ->
             requireUuid(subscription.id, "サブスクリプションID")
             requireRevision(subscription.revision, "サブスクリプション revision")
-            require(subscription.serviceName == subscription.serviceName.trimEnd()) { "サービス名の末尾空白は許可されません" }
+            require(!subscription.serviceName.hasNameBoundaryWhitespace()) { "サービス名の先頭・末尾空白は許可されません" }
             validateSubscription(
                 com.simplesubscriptionmanager.domain.Subscription(
                     id = subscription.id,
@@ -177,7 +178,7 @@ object SharingSnapshotValidator {
         require(categoryIds.distinct().size == categoryIds.size) { "カテゴリIDが重複しています" }
         categories.forEach { category ->
             requireUuid(category.id, "カテゴリID")
-            require(category.name == category.name.trimEnd()) { "カテゴリ名の末尾空白は許可されません" }
+            require(!category.name.hasNameBoundaryWhitespace()) { "カテゴリ名の先頭・末尾空白は許可されません" }
             validateCategory(
                 com.simplesubscriptionmanager.domain.Category(
                     id = category.id,
@@ -190,7 +191,7 @@ object SharingSnapshotValidator {
         require(subscriptionIds.distinct().size == subscriptionIds.size) { "サブスクリプションIDが重複しています" }
         subscriptions.forEach { subscription ->
             requireUuid(subscription.id, "サブスクリプションID")
-            require(subscription.serviceName == subscription.serviceName.trimEnd()) { "サービス名の末尾空白は許可されません" }
+            require(!subscription.serviceName.hasNameBoundaryWhitespace()) { "サービス名の先頭・末尾空白は許可されません" }
             validateSubscription(
                 com.simplesubscriptionmanager.domain.Subscription(
                     id = subscription.id,

@@ -14,7 +14,7 @@ Kotlin、Jetpack Compose、Material 3を使用し、単一Activity内で画面�
 
 カテゴリマスターの読込失敗時も、新規登録で未選択のカテゴリは保存できる。既存登録のカテゴリIDがマスターで解決できない場合は、再試行まで保存を無効にしてIDをNULLへ置き換えない。
 
-サービス名は必須、カテゴリ名は任意とする。各名称は最大100文字（Unicode code point）とし、制御文字を除外して末尾空白を削除する。支払周期は月額・年額、通貨はJPY・USD、ステータスは有効・無効の列挙値だけを受け付ける。費用は通貨にかかわらず100,000,000以下の0以上の整数とし、無料の場合は0を受け付ける。換算レートは`Long`の範囲内の1以上の整数とし、追加の業務上限は設けない。不正値は保存せず、該当入力項目へエラーを返す。
+サービス名は必須、カテゴリ名は任意とする。各名称は最大100文字（Unicode code point）とし、先頭空白と制御文字を拒否して末尾空白を削除する。支払周期は月額・年額、通貨はJPY・USD、ステータスは有効・無効の列挙値だけを受け付ける。費用は通貨にかかわらず100,000,000以下の0以上の整数とし、無料の場合は0を受け付ける。換算レートは`Long`の範囲内の1以上の整数とし、追加の業務上限は設けない。不正値は保存せず、該当入力項目へエラーを返す。
 
 サブスクリプションは1,000件、カテゴリは100件を共有・非共有共通の上限とする。新規保存は同一トランザクション内で現在件数を検査し、上限到達時は保存しない。上限到達中も既存項目の変更と削除を許可し、削除後に上限未満へ戻れば追加操作を再有効化する。
 
@@ -195,7 +195,7 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 - workspace revisionと全item revisionが1〜9,007,199,254,740,991である。
 - membersは1〜3件、OWNERが正確に1件である。`selfMembership`のmembership IDとroleがmembers内の正確に1件と一致する。
 - Serverが`INVALID_SNAPSHOT`を返した場合は非再試行エラーとして扱い、保存済みの操作を終端して同じmutationを自動再送しない。
-- カテゴリは100件以下、サブスクリプションは1,000件以下で、名称は1〜100 Unicode code point、制御文字と末尾空白を含まない。Android要件は先頭空白の許否を明記していない。現行Android実装は末尾だけを正規化するため先頭空白を保持する。
+- カテゴリは100件以下、サブスクリプションは1,000件以下で、名称は1〜100 Unicode code point、先頭・末尾空白と制御文字を含まない。
 - カテゴリ名は既存検証後の完全一致で重複せず、色は標準12色である。
 - subscriptionの列挙値、0〜100,000,000の安全な整数、カテゴリ参照、ID重複を検証する。
 - createdAtとupdatedAtが必須のUnix epoch millisecondsで、1〜9,007,199,254,740,991かつcreatedAtがupdatedAtより後でない。
@@ -241,7 +241,7 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 
 AndroidとServerは、同じキー順、ID昇順、ECMAScript互換文字列escape、UTF-8 SHA-256を実装している。Androidは上記固定ベクター、Serverは入力順を入れ替えたchecksumテストで決定性を検証する。
 
-Android要件AR-DATA-001-2とServer API仕様は名称の末尾空白正規化を定めるが、先頭空白の許否を明記していない。現行Android実装は`trimEnd()`により先頭空白を保持し、2026-10-01に確認したServer `main`の`src/sharing/upload.ts`は`trim()`一致により先頭空白を拒否する。先頭空白を許容するか、Android側も拒否するかを契約上決定し、両実装を統一するまで結合確認未完了として扱う。
+Server PR #95で共有対象のカテゴリ名・サービス名は先頭・末尾空白を含めず、Serverは正規化せず拒否する契約が確定した。Androidは入力時に先頭空白を拒否し、保存前に末尾空白を削除する。共有APIへ送信する名称と受信snapshotは先頭・末尾空白を含まないことを検証する。
 
 #### 7.8.3 契約レビュー記録
 
@@ -252,7 +252,7 @@ Android要件AR-DATA-001-2とServer API仕様は名称の末尾空白正規化�
 - mutation receiptの24時間、同一mutation ID・body・revisionによる結果不明要求の回復、キャンセル時の操作行維持は一致する。
 - エラー分類は7.8.4の対応表に従う。`INVALID_SNAPSHOT`だけは500でも非再試行とし、その他の500、503、429、通信切断とtimeoutはデータを維持して再試行可能とする。
 - App Linksは環境別API hostnameの`/invite/{token}`、公開`/.well-known/assetlinks.json`、Android側のhost・path・token再検証で一致する。
-- 未解消差異は名称の先頭空白だけである。許否を要件として決定し、Android・Serverの実装統一とstaging結合確認を#81の最終承認条件とする。
+- Server PR #95とAndroidの名称検証を照合し、先頭空白を拒否する契約へ統一した。staging結合確認を#81の最終承認条件とする。
 
 #### 7.8.4 エラー対応
 

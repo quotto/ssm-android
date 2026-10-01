@@ -28,7 +28,10 @@ fun validateName(value: String): Result<String> {
     if (value.codePoints().anyMatch { Character.isISOControl(it) }) {
         return Result.failure(IllegalArgumentException("制御文字は入力できません"))
     }
-    val normalized = value.trimEnd()
+    if (value.firstOrNull()?.isNameWhitespace() == true) {
+        return Result.failure(IllegalArgumentException("名称の先頭に空白は入力できません"))
+    }
+    val normalized = value.trimEnd { it.isNameWhitespace() }
     if (normalized.isEmpty() || normalized.codePointCount(0, normalized.length) > MAX_NAME_CODE_POINTS) {
         return Result.failure(IllegalArgumentException("名称は1〜100文字で入力してください"))
     }
@@ -39,9 +42,15 @@ fun validateOptionalName(value: String): Result<String?> {
     if (value.codePoints().anyMatch { Character.isISOControl(it) }) {
         return Result.failure(IllegalArgumentException("制御文字は入力できません"))
     }
-    if (value.trimEnd().isEmpty()) return Result.success(null)
+    if (value.trimEnd { it.isNameWhitespace() }.isEmpty()) return Result.success(null)
     return validateName(value).map { it.ifEmpty { null } }
 }
+
+internal fun String.hasNameBoundaryWhitespace(): Boolean =
+    firstOrNull()?.isNameWhitespace() == true || lastOrNull()?.isNameWhitespace() == true
+
+private fun Char.isNameWhitespace(): Boolean =
+    isWhitespace() || Character.isSpaceChar(this) || this == '\uFEFF'
 
 fun validateAmount(value: String): Result<Long> {
     if (!value.matches(Regex("\\d+"))) return Result.failure(IllegalArgumentException("0以上の整数を入力してください"))
