@@ -195,7 +195,7 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 - workspace revisionと全item revisionが1〜9,007,199,254,740,991である。
 - membersは1〜3件、OWNERが正確に1件である。`selfMembership`のmembership IDとroleがmembers内の正確に1件と一致する。
 - Serverが`INVALID_SNAPSHOT`を返した場合は非再試行エラーとして扱い、保存済みの操作を終端して同じmutationを自動再送しない。
-- カテゴリは100件以下、サブスクリプションは1,000件以下で、名称は1〜100 Unicode code point、制御文字と末尾空白を含まない。Android要件では先頭空白を許容する。
+- カテゴリは100件以下、サブスクリプションは1,000件以下で、名称は1〜100 Unicode code point、制御文字と末尾空白を含まない。Android要件は先頭空白の許否を明記していない。現行Android実装は末尾だけを正規化するため先頭空白を保持する。
 - カテゴリ名は既存検証後の完全一致で重複せず、色は標準12色である。
 - subscriptionの列挙値、0〜100,000,000の安全な整数、カテゴリ参照、ID重複を検証する。
 - createdAtとupdatedAtが必須のUnix epoch millisecondsで、1〜9,007,199,254,740,991かつcreatedAtがupdatedAtより後でない。
@@ -241,7 +241,7 @@ OWNERのcloud delete開始時は`DELETING`、対象workspace ID、expected works
 
 AndroidとServerは、同じキー順、ID昇順、ECMAScript互換文字列escape、UTF-8 SHA-256を実装している。Androidは上記固定ベクター、Serverは入力順を入れ替えたchecksumテストで決定性を検証する。
 
-Server仕様は名称を「末尾空白正規化後」と定義して先頭空白を許容する。一方、2026-10-01にServer `main`（要求者membership契約 `9ad5829`）を照合した時点では`src/sharing/upload.ts`の`validText`が`trim()`一致を要求しており、AndroidのAR-DATA-001-2と実装が一致しない。Server修正がstagingへ反映されるまで、先頭空白を含む有効なローカル名称の共有開始は結合確認未完了として扱う。
+Android要件AR-DATA-001-2とServer API仕様は名称の末尾空白正規化を定めるが、先頭空白の許否を明記していない。現行Android実装は`trimEnd()`により先頭空白を保持し、2026-10-01に確認したServer `main`の`src/sharing/upload.ts`は`trim()`一致により先頭空白を拒否する。先頭空白を許容するか、Android側も拒否するかを契約上決定し、両実装を統一するまで結合確認未完了として扱う。
 
 #### 7.8.3 契約レビュー記録
 
@@ -252,7 +252,7 @@ Server仕様は名称を「末尾空白正規化後」と定義して先頭空�
 - mutation receiptの24時間、同一mutation ID・body・revisionによる結果不明要求の回復、キャンセル時の操作行維持は一致する。
 - エラー分類は7.8.4の対応表に従う。`INVALID_SNAPSHOT`だけは500でも非再試行とし、その他の500、503、429、通信切断とtimeoutはデータを維持して再試行可能とする。
 - App Linksは環境別API hostnameの`/invite/{token}`、公開`/.well-known/assetlinks.json`、Android側のhost・path・token再検証で一致する。
-- 未解消差異は名称の先頭空白だけであり、Server側修正とstaging結合確認を#81の最終承認条件とする。
+- 未解消差異は名称の先頭空白だけである。許否を要件として決定し、Android・Serverの実装統一とstaging結合確認を#81の最終承認条件とする。
 
 #### 7.8.4 エラー対応
 
