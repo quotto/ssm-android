@@ -132,6 +132,16 @@ class PresetSearchScreenTest {
     }
 
     @Test
+    fun `preset search hides navigation and keeps information notice visible`() {
+        insert("video", "standard", "StreamBox", "Standard", "動画", 1200, 12000)
+        openPresetSearch()
+
+        composeRule.onAllNodesWithTag("bottom_navigation").assertCountEquals(0)
+        composeRule.onNodeWithTag("preset_information_notice").assertIsDisplayed()
+        composeRule.onNodeWithText("掲載情報には誤りが含まれる可能性があります。").assertIsDisplayed()
+    }
+
+    @Test
     fun `one available price is applied immediately to the editor`() {
         insert("video", "free", "StreamBox", "Free", "動画", 0, null)
         openPresetSearch()

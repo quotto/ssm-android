@@ -146,7 +146,10 @@ class SharingPersistenceIntegrationTest {
 
         assertNull(repository.currentState())
         assertTrue(database.subscriptionDao().findAllEntities().isEmpty())
-        assertEquals(setOf("動画配信", "AIアシスタント"), database.categoryDao().findAllEntities().map { it.name }.toSet())
+        assertEquals(
+            INITIAL_CATEGORIES.map { Triple(it.id, it.name, it.color) }.toSet(),
+            database.categoryDao().findAllEntities().map { Triple(it.id, it.name, it.color) }.toSet(),
+        )
         assertEquals(42L, database.presetDao().currentVersion())
         assertEquals("サービス", database.presetDao().search("サービス").single().service_name)
     }
@@ -312,7 +315,7 @@ class SharingPersistenceIntegrationTest {
         })
         val categories = CategoryRepository(categoryDao)
         assertTrue(categories.add(Category("上限超過", "#42A5F5")).isFailure)
-        val removableCategory = categoryDao.findByName("カテゴリ2")!!
+        val removableCategory = categoryDao.findByName("カテゴリ${existingCategories.size}")!!
         assertEquals(1, categoryDao.delete(removableCategory))
         assertTrue(categories.add(Category("上限内", "#42A5F5")).isSuccess)
         val categoryLimitRepository = SubscriptionRepository(database)

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
@@ -351,8 +352,7 @@ fun SubscriptionManagerApp(
         }
     }
     val showBottomBar = current == Destinations.SUMMARY || current == Destinations.LIST ||
-        current == Destinations.SETTINGS || current == Destinations.CATEGORY || current == Destinations.SHARING ||
-        current == Destinations.PRESET_SEARCH
+        current == Destinations.SETTINGS || current == Destinations.CATEGORY || current == Destinations.SHARING
     val tabs = listOf(
         Destinations.LIST to R.string.tab_list,
         Destinations.SUMMARY to R.string.tab_summary,
@@ -1595,6 +1595,19 @@ private fun PresetSearchScreen(
                 title = { Text(stringResource(R.string.preset_search_heading), style = MaterialTheme.typography.headlineSmall) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
+        },
+        bottomBar = {
+            Surface(
+                modifier = Modifier.navigationBarsPadding().imePadding(),
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                Text(
+                    text = stringResource(R.string.preset_information_notice),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("preset_information_notice"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         },
     ) { innerPadding ->
         Column(

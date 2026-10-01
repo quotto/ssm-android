@@ -82,14 +82,9 @@ class SharingRepository(
     override suspend fun resetSharedDataAfterRevocation(): Result<Unit> = runCatching {
         database.withTransaction {
             subscriptionDao.deleteAll(); categoryDao.deleteAll(); sharingDao.deleteState(); sharingDao.deleteMembers(); sharingDao.clearOperationAndUploads()
-            categoryDao.insertAll(initialCategories())
+            categoryDao.insertAll(INITIAL_CATEGORIES)
         }
     }
-
-    private fun initialCategories() = listOf(
-        CategoryEntity("978d58ca-2c53-4b90-864c-fac219ffb756", "動画配信", "#EF5350"),
-        CategoryEntity("9f366b86-c8b8-40de-8a46-d93483a4ac1b", "AIアシスタント", "#9CCC65"),
-    )
 
     override suspend fun beginCrudOperation(
         type: SharingOperationType,

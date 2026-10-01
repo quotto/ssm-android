@@ -1,6 +1,7 @@
 package com.simplesubscriptionmanager.data
 
 import com.simplesubscriptionmanager.domain.BillingCycle
+import com.simplesubscriptionmanager.domain.CATEGORY_COLORS
 import com.simplesubscriptionmanager.domain.Currency
 import com.simplesubscriptionmanager.domain.Status
 import org.junit.Assert.assertEquals
@@ -67,6 +68,22 @@ class SharingSnapshotTest {
         )
 
         assertTrue(SharingSnapshotValidator.validate(snapshot).isFailure)
+    }
+
+    @Test
+    fun `snapshot accepts every color in the extended category palette`() {
+        CATEGORY_COLORS.forEach { color ->
+            val snapshot = SharingWorkspaceSnapshot(
+                id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                revision = 1,
+                role = SharingRole.OWNER,
+                members = listOf(SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER, "オーナー")),
+                categories = listOf(category.copy(color = color)),
+                subscriptions = emptyList(),
+            )
+
+            assertTrue("$color was rejected", SharingSnapshotValidator.validate(snapshot).isSuccess)
+        }
     }
 
     @Test

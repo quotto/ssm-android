@@ -39,8 +39,10 @@ fun resolveInitialCategoryId(
 
 val CATEGORY_COLOR_OPTIONS = CATEGORY_COLORS.zip(
     listOf(
-        "レッド", "ピンク", "パープル", "インディゴ", "ブルー", "シアン",
-        "ティール", "グリーン", "ライム", "イエロー", "オレンジ", "ブラウン",
+        "ブルーグレー", "ライトブルー", "ブルー", "シアン",
+        "ティール", "ダークグリーン", "グリーン", "ライム",
+        "インディゴ", "ディープパープル", "パープル", "ピンク",
+        "ブラウン", "イエロー", "オレンジ", "レッド",
     ),
 ) { hex, name -> CategoryColorOption(hex, name, hex == DEFAULT_CATEGORY_COLOR) }
 
