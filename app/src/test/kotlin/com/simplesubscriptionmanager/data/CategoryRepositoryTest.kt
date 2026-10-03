@@ -67,6 +67,10 @@ class CategoryRepositoryTest {
         var inserted: CategoryEntity? = null
         var insertException: Exception? = null
         var affectedRows: Int = 1
+        override suspend fun count(): Int = 0
+        override suspend fun findAllEntities(): List<CategoryEntity> = emptyList()
+        override suspend fun deleteAll() = Unit
+        override suspend fun insertAll(categories: List<CategoryEntity>) = Unit
 
         override fun observeAll(): Flow<List<CategoryEntity>> = flowOf(emptyList())
         override suspend fun findByName(name: String): CategoryEntity? = null

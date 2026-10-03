@@ -1,18 +1,22 @@
 package com.simplesubscriptionmanager.domain
 
 val CATEGORY_COLORS = listOf(
-    "#EF5350",
-    "#EC407A",
-    "#AB47BC",
-    "#5C6BC0",
+    "#78909C",
+    "#29B6F6",
     "#42A5F5",
     "#26C6DA",
     "#26A69A",
+    "#43A047",
     "#66BB6A",
     "#9CCC65",
+    "#5C6BC0",
+    "#7E57C2",
+    "#AB47BC",
+    "#EC407A",
+    "#8D6E63",
     "#FFCA28",
     "#FFA726",
-    "#8D6E63",
+    "#EF5350",
 )
 
 const val DEFAULT_CATEGORY_COLOR = "#42A5F5"
@@ -30,6 +34,10 @@ private val CATEGORY_LIST_BACKGROUND_COLORS = mapOf(
     "#FFCA28" to "#FFF9C4",
     "#FFA726" to "#FFE0B2",
     "#8D6E63" to "#D7CCC8",
+    "#7E57C2" to "#D1C4E9",
+    "#29B6F6" to "#B3E5FC",
+    "#43A047" to "#A5D6A7",
+    "#78909C" to "#CFD8DC",
 )
 
 fun categoryListBackgroundColor(color: String): String? =

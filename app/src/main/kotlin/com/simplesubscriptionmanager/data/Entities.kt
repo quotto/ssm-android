@@ -34,6 +34,7 @@ data class SubscriptionEntity(
     val status: String,
     val created_at: Long,
     val updated_at: Long,
+    val server_revision: Long? = null,
 )
 
 data class SubscriptionWithCategory(
@@ -48,6 +49,7 @@ data class SubscriptionWithCategory(
     val updated_at: Long,
     val category_name: String?,
     val category_color: String?,
+    val server_revision: Long? = null,
 )
 
 fun SubscriptionEntity.toDomain(
@@ -62,8 +64,9 @@ fun SubscriptionEntity.toDomain(
     category_id = category_id,
     status = status,
     created_at = created_at,
-    updated_at = updated_at,
-    category_name = categoryName,
+        updated_at = updated_at,
+        server_revision = server_revision,
+        category_name = categoryName,
     category_color = categoryColor,
 ).toDomain()
 
@@ -103,5 +106,6 @@ fun Subscription.toEntity(
         status = validated.status.name,
         created_at = createdAt,
         updated_at = now,
+        server_revision = null,
     )
 }

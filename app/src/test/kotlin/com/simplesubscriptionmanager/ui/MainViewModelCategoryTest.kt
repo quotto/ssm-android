@@ -139,6 +139,10 @@ class MainViewModelCategoryTest {
     }
 
     private open class FakeCategoryDao(private val rows: Flow<List<CategoryEntity>>) : CategoryDao {
+        override suspend fun count(): Int = 0
+        override suspend fun findAllEntities(): List<CategoryEntity> = emptyList()
+        override suspend fun deleteAll() = Unit
+        override suspend fun insertAll(categories: List<CategoryEntity>) = Unit
         override fun observeAll(): Flow<List<CategoryEntity>> = rows
         override suspend fun findByName(name: String): CategoryEntity? = null
         override suspend fun insert(category: CategoryEntity) = Unit
@@ -164,6 +168,11 @@ class MainViewModelCategoryTest {
     }
 
     private class CapturingSubscriptionDao : SubscriptionDao {
+        override suspend fun count(): Int = 0
+        override suspend fun countCategories(): Int = 0
+        override suspend fun findAllEntities(): List<SubscriptionEntity> = emptyList()
+        override suspend fun deleteAll() = Unit
+        override suspend fun insertAll(subscriptions: List<SubscriptionEntity>) = Unit
         var inserted: SubscriptionEntity? = null
         var requestedCategory: CategoryEntity? = null
 

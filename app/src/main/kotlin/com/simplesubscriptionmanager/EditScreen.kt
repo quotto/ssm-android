@@ -74,6 +74,7 @@ import com.simplesubscriptionmanager.domain.Category
 import com.simplesubscriptionmanager.domain.BillingCycle
 import com.simplesubscriptionmanager.domain.Currency
 import com.simplesubscriptionmanager.domain.validateAmount
+import com.simplesubscriptionmanager.domain.formatAmountForInput
 import com.simplesubscriptionmanager.domain.validateName
 import com.simplesubscriptionmanager.ui.categorySelectionOptions
 import com.simplesubscriptionmanager.ui.resolveInitialCategoryId
@@ -143,6 +144,8 @@ internal fun EditScreen(
     onCreateCategory: () -> Unit = {},
     createdCategoryId: String? = null,
     onCreatedCategoryConsumed: () -> Unit = {},
+    onReviewLatest: () -> Unit = {},
+    onDeletedConflict: () -> Unit = onBack,
 ) {
     val presetSelectDescription = stringResource(R.string.preset_select)
     val backDescription = stringResource(R.string.back)
@@ -150,7 +153,6 @@ internal fun EditScreen(
     val amountLabel = stringResource(R.string.editor_amount)
     val categoryNameLabel = stringResource(R.string.editor_category)
     val initialServiceName = presetSelection?.serviceName ?: existing?.serviceName.orEmpty()
-    val initialAmount = presetSelection?.amount?.toString() ?: existing?.amount?.toString().orEmpty()
     val initialCategoryId = resolveInitialCategoryId(
         categories,
         presetSelection?.categoryName,
@@ -159,6 +161,8 @@ internal fun EditScreen(
     )
     val initialCycle = presetSelection?.billingCycle?.name ?: existing?.billingCycle?.name ?: BillingCycle.MONTHLY.name
     val initialCurrency = presetSelection?.currency?.name ?: existing?.currency?.name ?: Currency.JPY.name
+    val initialAmount = presetSelection?.let { formatAmountForInput(it.amount, it.currency) }
+        ?: existing?.let { formatAmountForInput(it.amount, it.currency) }.orEmpty()
     val formKey = existing?.id ?: "new-registration"
     val presetKey = presetSelection?.key ?: "no-preset"
     var serviceName by rememberSaveable(formKey, presetKey) { mutableStateOf(initialServiceName) }
@@ -174,6 +178,8 @@ internal fun EditScreen(
     var categoryError by rememberSaveable(existing?.id) { mutableStateOf<String?>(null) }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     var saveError by rememberSaveable(existing?.id) { mutableStateOf(false) }
+    var conflictError by rememberSaveable(existing?.id) { mutableStateOf(false) }
+    var conflictLatest by remember(existing?.id) { mutableStateOf<com.simplesubscriptionmanager.data.SharingSubscriptionSnapshot?>(null) }
     var saving by remember(existing?.id) { mutableStateOf(false) }
     var focusField by remember { mutableStateOf<String?>(null) }
     val scrollState = rememberScrollState()
@@ -183,7 +189,7 @@ internal fun EditScreen(
     val categoryFocusRequester = remember { FocusRequester() }
     val initialForm = listOf(
         existing?.serviceName.orEmpty(),
-        existing?.amount?.toString().orEmpty(),
+        existing?.let { formatAmountForInput(it.amount, it.currency) }.orEmpty(),
         existing?.categoryId ?: existing?.categoryName?.let { resolvePresetCategoryId(categories, it) }.orEmpty(),
         existing?.billingCycle?.name ?: BillingCycle.MONTHLY.name,
         existing?.currency?.name ?: Currency.JPY.name,
@@ -198,7 +204,7 @@ internal fun EditScreen(
     val unresolvedExistingCategory = categoryId != null && selectedCategory == null
     val categoryReady = !unresolvedExistingCategory && (categoriesLoaded && !categoryLoadError || categoryId == null)
     val currentInputValid = validateName(serviceName).isSuccess &&
-        validateAmount(amountText).isSuccess &&
+        validateAmount(amountText, Currency.valueOf(currency)).isSuccess &&
         categoryReady
 
     LaunchedEffect(createdCategoryId, categories) {
@@ -236,7 +242,7 @@ internal fun EditScreen(
         val selection = presetSelection
         if (selection != null && appliedPresetKey != selection.key) {
             serviceName = selection.serviceName
-            amountText = selection.amount.toString()
+            amountText = formatAmountForInput(selection.amount, selection.currency)
             categoryId = resolvePresetCategoryId(categories, selection.categoryName)
             cycle = selection.billingCycle.name
             currency = selection.currency.name
@@ -246,7 +252,8 @@ internal fun EditScreen(
 
     fun save() {
         val validatedService = validateName(serviceName)
-        val validatedAmount = validateAmount(amountText)
+        val selectedCurrency = Currency.valueOf(currency)
+        val validatedAmount = validateAmount(amountText, selectedCurrency)
         serviceError = validatedService.exceptionOrNull()?.message
         amountError = validatedAmount.exceptionOrNull()?.message
         categoryError = null
@@ -262,7 +269,7 @@ internal fun EditScreen(
             serviceName = validatedService.getOrThrow(),
             billingCycle = BillingCycle.valueOf(cycle),
             amount = validatedAmount.getOrThrow(),
-            currency = Currency.valueOf(currency),
+            currency = selectedCurrency,
             categoryName = category?.name,
             categoryId = category?.id,
             categoryColor = category?.color,
@@ -282,6 +289,13 @@ internal fun EditScreen(
                 saving = false
                 if (result.isSuccess) {
                     onSaveSuccess()
+                } else if (result.exceptionOrNull() is com.simplesubscriptionmanager.network.SharingItemConflictException) {
+                    val conflict = result.exceptionOrNull() as com.simplesubscriptionmanager.network.SharingItemConflictException
+                    val latest = (conflict.currentItem as? com.simplesubscriptionmanager.network.SharingConflictItem.Subscription)?.value
+                    if (latest == null) onDeletedConflict() else {
+                        conflictLatest = latest
+                        conflictError = true
+                    }
                 } else {
                     saveError = true
                 }
@@ -306,6 +320,7 @@ internal fun EditScreen(
                 title = {
                     Text(
                         stringResource(if (existing == null) R.string.editor_add_title else R.string.edit_registration),
+                        style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.testTag("edit_heading"),
                     )
                 },
@@ -320,6 +335,24 @@ internal fun EditScreen(
                     "save_error",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
+            }
+            if (conflictError) {
+                androidx.compose.material3.Text(stringResource(R.string.sharing_item_conflict), color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("edit_conflict"))
+                androidx.compose.material3.TextButton(onClick = {
+                    conflictLatest?.let { latest ->
+                        serviceName = latest.serviceName
+                        amountText = formatAmountForInput(latest.amount, latest.currency)
+                        categoryId = latest.categoryId
+                        cycle = latest.billingCycle.name
+                        currency = latest.currency.name
+                        status = latest.status.name
+                    }
+                    conflictError = false
+                    onReviewLatest()
+                }, modifier = Modifier.testTag("edit_review_latest")) {
+                    androidx.compose.material3.Text(stringResource(R.string.sharing_review_latest))
+                }
             }
             Column(
                 Modifier.weight(1f).verticalScroll(scrollState).padding(horizontal = 24.dp, vertical = 12.dp),
@@ -374,7 +407,10 @@ internal fun EditScreen(
                                 } else {
                                     stringResource(R.string.toggle_unselected_accessibility, stringResource(R.string.jpy))
                                 },
-                                onClick = { currency = if (currency == Currency.JPY.name) Currency.USD.name else Currency.JPY.name },
+                                onClick = {
+                                    currency = if (currency == Currency.JPY.name) Currency.USD.name else Currency.JPY.name
+                                    amountError = validateAmount(amountText, Currency.valueOf(currency)).exceptionOrNull()?.message
+                                },
                             )
                             ChoiceSegment(
                                 label = stringResource(R.string.usd),
@@ -385,7 +421,10 @@ internal fun EditScreen(
                                 } else {
                                     stringResource(R.string.toggle_unselected_accessibility, stringResource(R.string.usd))
                                 },
-                                onClick = { currency = if (currency == Currency.USD.name) Currency.JPY.name else Currency.USD.name },
+                                onClick = {
+                                    currency = if (currency == Currency.USD.name) Currency.JPY.name else Currency.USD.name
+                                    amountError = validateAmount(amountText, Currency.valueOf(currency)).exceptionOrNull()?.message
+                                },
                             )
                         }
                     }
@@ -425,11 +464,11 @@ internal fun EditScreen(
                 Column(Modifier.fillMaxWidth().then(if (amountError != null) Modifier.testTag("amount_error") else Modifier)) {
                     OutlinedTextField(
                         value = amountText,
-                        onValueChange = { amountText = it; amountError = validateAmount(it).exceptionOrNull()?.message; saveError = false },
+                        onValueChange = { amountText = it; amountError = validateAmount(it, Currency.valueOf(currency)).exceptionOrNull()?.message; saveError = false },
                         label = null,
                         leadingIcon = { Text(if (currency == Currency.JPY.name) "￥" else "$", color = MaterialTheme.colorScheme.onSurface) },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = if (currency == Currency.JPY.name) KeyboardType.Number else KeyboardType.Decimal),
                         colors = inputColors,
                         isError = amountError != null,
                         supportingText = amountError?.let { message -> { FieldSupportingText(message, "amount_error_supporting") } },

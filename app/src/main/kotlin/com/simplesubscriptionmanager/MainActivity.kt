@@ -1,6 +1,12 @@
 package com.simplesubscriptionmanager
 
 import android.os.Bundle
+import android.content.Intent
+import android.content.pm.verify.domain.DomainVerificationManager
+import android.content.pm.verify.domain.DomainVerificationUserState
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
@@ -25,6 +31,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
@@ -56,6 +63,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -106,6 +114,7 @@ import com.simplesubscriptionmanager.data.CategoryRepository
 import com.simplesubscriptionmanager.data.PresetRepository
 import com.simplesubscriptionmanager.data.PresetEntity
 import com.simplesubscriptionmanager.data.SubscriptionRepository
+import com.simplesubscriptionmanager.data.SharingRepository
 import com.simplesubscriptionmanager.domain.Status
 import com.simplesubscriptionmanager.domain.Subscription
 import com.simplesubscriptionmanager.domain.Category
@@ -127,7 +136,18 @@ import com.simplesubscriptionmanager.ui.parseCategoryColor
 import com.simplesubscriptionmanager.ui.categoryContentColor
 import com.simplesubscriptionmanager.network.FirebaseAnonymousAuthProvider
 import com.simplesubscriptionmanager.network.PresetApiClient
+import com.simplesubscriptionmanager.network.SharingApiClient
 import com.simplesubscriptionmanager.sync.PresetSynchronizer
+import com.simplesubscriptionmanager.sync.SharingCoordinator
+import com.simplesubscriptionmanager.sync.SharingStartCoordinator
+import com.simplesubscriptionmanager.network.SharingUploadClient
+import com.simplesubscriptionmanager.network.SharingInviteLink
+import com.simplesubscriptionmanager.network.SharingInvitationApiClient
+import com.simplesubscriptionmanager.sync.SharingJoinCoordinator
+import com.simplesubscriptionmanager.sync.SharingCrudCoordinator
+import com.simplesubscriptionmanager.network.SharingCrudApiClient
+import com.simplesubscriptionmanager.sync.SharingLifecycleCoordinator
+import com.simplesubscriptionmanager.network.SharingLifecycleApiClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -137,10 +157,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -160,6 +182,9 @@ class MainActivity : ComponentActivity() {
         val database = AppDatabase.getInstance(applicationContext)
         val preferences = PreferencesRepository(applicationContext)
         val presetRepository = PresetRepository(database)
+        val sharingRepository = SharingRepository(database)
+        val sharingApi = SharingApiClient(tokenProvider = FirebaseAnonymousAuthProvider())
+        val invitationApi = SharingInvitationApiClient(sharingApi)
         val synchronizer = PresetSynchronizer(
             api = PresetApiClient(tokenProvider = FirebaseAnonymousAuthProvider()),
             snapshotStore = presetRepository,
@@ -171,6 +196,21 @@ class MainActivity : ComponentActivity() {
             presetSynchronizer = synchronizer,
             presetReader = presetRepository,
             categoryRepository = CategoryRepository(database.categoryDao()),
+            sharingCoordinator = SharingCoordinator(
+                api = sharingApi,
+                store = sharingRepository,
+                networkAvailable = { isNetworkAvailable(applicationContext) },
+            ),
+            sharingStartCoordinator = SharingStartCoordinator(
+                api = SharingUploadClient(sharingApi),
+                store = sharingRepository,
+                consentWriter = { consent -> preferences.recordSharingConsent(consent.version, consent.atEpochMillis) },
+                snapshotApi = sharingApi,
+            ),
+            sharingRepository = sharingRepository,
+            sharingJoinCoordinator = SharingJoinCoordinator(invitationApi, sharingApi, sharingRepository),
+            sharingCrudCoordinator = SharingCrudCoordinator(SharingCrudApiClient(sharingApi), sharingRepository),
+            sharingLifecycleCoordinator = SharingLifecycleCoordinator(SharingLifecycleApiClient(sharingApi), sharingRepository),
         )
     }
 
@@ -178,7 +218,45 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { SubscriptionManagerTheme { SubscriptionManagerApp(viewModel) } }
+        receiveInviteIntent(intent)
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveInviteIntent(intent)
+        setIntent(intent)
+    }
+
+    private fun receiveInviteIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val rawUrl = intent.dataString
+        intent.data = null
+        val verification = runCatching {
+            getSystemService(DomainVerificationManager::class.java)
+                ?.getDomainVerificationUserState(packageName)
+        }.getOrNull() ?: return
+        if (!verification.isLinkHandlingAllowed ||
+            verification.hostToStateMap[BuildConfig.SHARING_LINK_HOST] != DomainVerificationUserState.DOMAIN_STATE_VERIFIED
+        ) return
+        SharingInviteLink.tokenFrom(rawUrl, BuildConfig.SHARING_LINK_HOST)?.let(viewModel::receiveInviteToken)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppForeground()
+    }
+
+    override fun onStop() {
+        viewModel.onAppBackground()
+        super.onStop()
+    }
+}
+
+private fun isNetworkAvailable(context: Context): Boolean {
+    val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    val network = connectivity.activeNetwork ?: return false
+    val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
 private object Destinations {
@@ -188,6 +266,7 @@ private object Destinations {
     const val EDIT_WITH_ID = "edit/{id}"
     const val PRESET_SEARCH = "preset_search"
     const val SETTINGS = "settings"
+    const val SHARING = "sharing"
     const val CATEGORY = "category"
     const val CATEGORY_NEW = "category/new"
     const val CATEGORY_NEW_FROM_EDIT = "category/new/from-edit"
@@ -216,12 +295,18 @@ fun SubscriptionManagerApp(
 ) {
     val navController = rememberNavController()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val sharingState by viewModel.sharingUiState.collectAsStateWithLifecycle()
+    val inviteToken by viewModel.inviteToken.collectAsStateWithLifecycle()
+    val inviteState by viewModel.inviteUiState.collectAsStateWithLifecycle()
     var presetSelection by remember { mutableStateOf<PresetSelection?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val syncErrorMessage = stringResource(R.string.preset_sync_error)
     val savedMessage = stringResource(R.string.saved)
     val deletedMessage = stringResource(R.string.deleted)
+    val sharingItemDeletedMessage = stringResource(R.string.sharing_item_deleted)
+    val sharingConflictMessage = stringResource(R.string.sharing_item_conflict)
+    val sharingRevokedMessage = stringResource(R.string.sharing_revoked_notice)
     LaunchedEffect(state.presetSyncError) {
         if (state.presetSyncError) {
             snackbarHostState.showSnackbar(syncErrorMessage)
@@ -246,13 +331,33 @@ fun SubscriptionManagerApp(
     }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val current = currentBackStackEntry?.destination?.route
+    LaunchedEffect(current) {
+        if (current == Destinations.LIST || current == Destinations.CATEGORY) {
+            viewModel.onListReloaded()
+        }
+    }
+    LaunchedEffect(inviteToken) {
+        if (inviteToken != null && current != Destinations.SHARING) {
+            navController.navigate(Destinations.SHARING) { launchSingleTop = true }
+        }
+    }
+    LaunchedEffect(sharingState.revocationGeneration) {
+        if (sharingState.revocationGeneration > 0) {
+            presetSelection = null
+            navController.navigate(Destinations.SHARING) {
+                popUpTo(Destinations.LIST)
+                launchSingleTop = true
+            }
+            snackbarHostState.showSnackbar(sharingRevokedMessage)
+        }
+    }
     val showBottomBar = current == Destinations.SUMMARY || current == Destinations.LIST ||
-        current == Destinations.SETTINGS || current == Destinations.CATEGORY ||
-        current == Destinations.PRESET_SEARCH
+        current == Destinations.SETTINGS || current == Destinations.CATEGORY || current == Destinations.SHARING
     val tabs = listOf(
         Destinations.LIST to R.string.tab_list,
         Destinations.SUMMARY to R.string.tab_summary,
         Destinations.CATEGORY to R.string.tab_category,
+        Destinations.SHARING to R.string.sharing,
         Destinations.SETTINGS to R.string.settings,
     )
 
@@ -261,7 +366,16 @@ fun SubscriptionManagerApp(
             this[UiDesignSemantics.ContainerColorRole] = "background"
         },
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { snackbarData ->
+                val warning = snackbarData.visuals.message == sharingConflictMessage
+                Snackbar(
+                    snackbarData = snackbarData,
+                    containerColor = if (warning) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = if (warning) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.inverseOnSurface,
+                )
+            }
+        },
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar(
@@ -297,6 +411,7 @@ fun SubscriptionManagerApp(
                                         Destinations.LIST -> Icons.AutoMirrored.Filled.List
                                         Destinations.SUMMARY -> Icons.Default.Home
                                         Destinations.CATEGORY -> Icons.Default.Star
+                                        Destinations.SHARING -> Icons.Default.Share
                                         else -> Icons.Default.Settings
                                     },
                                     contentDescription = null,
@@ -335,10 +450,13 @@ fun SubscriptionManagerApp(
             composable(Destinations.LIST) {
                 ListScreen(
                     state = state,
+                    shared = sharingState.role != null,
+                    onRefresh = viewModel::refreshSharing,
                     onEdit = { id -> navController.navigate("${Destinations.EDIT}/$id") },
                     onAdd = { navController.navigate(Destinations.EDIT) },
                     onDelete = deleteSubscription,
                     onDeleteSuccess = { coroutineScope.launch { snackbarHostState.showSnackbar(deletedMessage) } },
+                    onDeletedConflict = { coroutineScope.launch { snackbarHostState.showSnackbar(sharingConflictMessage) } },
                     onRetryCategories = viewModel::retryCategories,
                 )
             }
@@ -363,6 +481,10 @@ fun SubscriptionManagerApp(
                     onCreateCategory = { navController.navigate(Destinations.CATEGORY_NEW_FROM_EDIT) },
                     createdCategoryId = createdCategoryId,
                     onCreatedCategoryConsumed = { entry.savedStateHandle.remove<String>(Destinations.CREATED_CATEGORY_ID) },
+                    onDeletedConflict = {
+                        navigateToList()
+                        coroutineScope.launch { snackbarHostState.showSnackbar(sharingConflictMessage) }
+                    },
                 )
             }
             composable(
@@ -393,6 +515,10 @@ fun SubscriptionManagerApp(
                         onCreateCategory = { navController.navigate(Destinations.CATEGORY_NEW_FROM_EDIT) },
                         createdCategoryId = createdCategoryId,
                         onCreatedCategoryConsumed = { entry.savedStateHandle.remove<String>(Destinations.CREATED_CATEGORY_ID) },
+                        onDeletedConflict = {
+                            navigateToList()
+                            coroutineScope.launch { snackbarHostState.showSnackbar(sharingConflictMessage) }
+                        },
                     )
                 }
             }
@@ -418,6 +544,23 @@ fun SubscriptionManagerApp(
                     SettingsLoadingScreen()
                 }
             }
+            composable(Destinations.SHARING) {
+                SharingScreen(
+                    state = sharingState,
+                    inviteToken = inviteToken,
+                    invite = inviteState,
+                    onStart = viewModel::startSharing,
+                    onAcceptInvite = viewModel::acceptInvitation,
+                    onDismissInvite = viewModel::clearInviteToken,
+                    onCreateInvitation = viewModel::createSharingInvitation,
+                    onClearInvitation = viewModel::clearSharingInvitation,
+                    onUpdateMemberLabel = viewModel::updateSharingMemberLabel,
+                    onRemoveMember = viewModel::removeSharingMember,
+                    onLeave = viewModel::leaveSharing,
+                    onPrepareCloudDelete = viewModel::prepareSharingCloudDelete,
+                    onDeleteCloudData = viewModel::deleteSharingCloudData,
+                )
+            }
             composable(Destinations.CATEGORY) {
                 CategoryManagementScreen(
                     categories = state.categories,
@@ -427,7 +570,10 @@ fun SubscriptionManagerApp(
                     onEdit = { id -> navController.navigate("category/edit/$id") },
                     onDelete = deleteCategory,
                     onDeleted = { coroutineScope.launch { snackbarHostState.showSnackbar(deletedMessage) } },
+                    onDeletedConflict = { coroutineScope.launch { snackbarHostState.showSnackbar(sharingItemDeletedMessage) } },
                     onRetry = viewModel::retryCategories,
+                    shared = sharingState.role != null,
+                    onRefresh = viewModel::refreshSharing,
                 )
             }
             composable(Destinations.CATEGORY_NEW) {
@@ -443,6 +589,10 @@ fun SubscriptionManagerApp(
                         onSave = saveCategory,
                         onSaved = ::navigateToCategory,
                         onBack = { navController.popBackStack() },
+                        onDeletedConflict = {
+                            navigateToCategory()
+                            coroutineScope.launch { snackbarHostState.showSnackbar(sharingItemDeletedMessage) }
+                        },
                     )
                 }
             }
@@ -490,6 +640,10 @@ fun SubscriptionManagerApp(
                         onSave = saveCategory,
                         onSaved = ::navigateToCategory,
                         onBack = { navController.popBackStack() },
+                        onDeletedConflict = {
+                            navigateToCategory()
+                            coroutineScope.launch { snackbarHostState.showSnackbar(sharingItemDeletedMessage) }
+                        },
                     )
                 }
             }
@@ -801,13 +955,16 @@ private fun summaryPeriodAmount(amount: com.simplesubscriptionmanager.domain.Tot
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun ListScreen(
+internal fun ListScreen(
     state: com.simplesubscriptionmanager.ui.MainUiState,
+    shared: Boolean = false,
+    onRefresh: () -> Unit = {},
     onEdit: (String) -> Unit,
     onAdd: () -> Unit,
     onDelete: suspend (Subscription) -> Result<Unit>,
     onDeleteSuccess: () -> Unit,
     onRetryCategories: () -> Unit,
+    onDeletedConflict: () -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var showInactive by rememberSaveable { mutableStateOf(false) }
@@ -817,6 +974,7 @@ private fun ListScreen(
     var pendingDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var deleteError by rememberSaveable { mutableStateOf(false) }
+    var deleteConflict by rememberSaveable { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val addDescription = stringResource(R.string.add_subscription)
     val inactiveDescription = stringResource(R.string.show_inactive)
@@ -863,6 +1021,13 @@ private fun ListScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                actions = {
+                    if (shared) {
+                        IconButton(onClick = onRefresh, modifier = Modifier.testTag("subscription_refresh")) {
+                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh_shared_data))
+                        }
+                    }
+                },
             )
         },
         floatingActionButton = {
@@ -1024,6 +1189,7 @@ private fun ListScreen(
                         onRequestDelete = {
                             pendingDeleteId = subscription.id
                             deleteError = false
+                            deleteConflict = false
                         },
                     )
                 }
@@ -1035,6 +1201,8 @@ private fun ListScreen(
             serviceName = subscription.serviceName,
             isDeleting = deleting,
             showError = deleteError,
+            conflict = deleteConflict,
+            onReviewLatest = { pendingDeleteId = null; deleteConflict = false },
             onCancel = {
                 if (!deleting) {
                     pendingDeleteId = null
@@ -1056,9 +1224,19 @@ private fun ListScreen(
                         if (result.isSuccess) {
                             pendingDeleteId = null
                             deleteError = false
+                            deleteConflict = false
                             onDeleteSuccess()
                         } else {
-                            deleteError = true
+                            val conflict = result.exceptionOrNull() as? com.simplesubscriptionmanager.network.SharingItemConflictException
+                            if (conflict != null && conflict.currentItem == null) {
+                                pendingDeleteId = null
+                                deleteConflict = false
+                                deleteError = false
+                                onDeletedConflict()
+                            } else {
+                                deleteConflict = conflict != null
+                                deleteError = !deleteConflict
+                            }
                         }
                     }
                 }
@@ -1286,6 +1464,8 @@ private fun DeleteConfirmationDialog(
     showError: Boolean,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
+    conflict: Boolean = false,
+    onReviewLatest: () -> Unit = onCancel,
 ) {
     val cancelFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -1305,6 +1485,13 @@ private fun DeleteConfirmationDialog(
                         modifier = Modifier.testTag("delete_error"),
                     )
                 }
+                if (conflict) {
+                    Text(stringResource(R.string.sharing_item_conflict), color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("delete_conflict"))
+                    TextButton(onClick = onReviewLatest, modifier = Modifier.testTag("delete_review_latest")) {
+                        Text(stringResource(R.string.sharing_review_latest))
+                    }
+                }
                 if (isDeleting) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.height(20.dp).fillMaxWidth(0.08f), strokeWidth = 2.dp)
@@ -1316,7 +1503,7 @@ private fun DeleteConfirmationDialog(
         confirmButton = {
             TextButton(
                 onClick = onConfirm,
-                enabled = !isDeleting,
+                enabled = !isDeleting && !conflict,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.testTag("delete_confirm"),
             ) {
@@ -1351,7 +1538,7 @@ private fun LoadingEditScreen(onBack: () -> Unit) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },
-                title = { Text(stringResource(R.string.edit_registration), modifier = Modifier.testTag("edit_heading")) },
+                title = { Text(stringResource(R.string.edit_registration), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("edit_heading")) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -1405,9 +1592,22 @@ private fun PresetSearchScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },
-                title = { Text(stringResource(R.string.preset_search_heading)) },
+                title = { Text(stringResource(R.string.preset_search_heading), style = MaterialTheme.typography.headlineSmall) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
+        },
+        bottomBar = {
+            Surface(
+                modifier = Modifier.navigationBarsPadding().imePadding(),
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                Text(
+                    text = stringResource(R.string.preset_information_notice),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("preset_information_notice"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         },
     ) { innerPadding ->
         Column(
@@ -1507,13 +1707,13 @@ private fun PresetSearchScreen(
                     monthly?.let { value ->
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { selectedCycle = BillingCycle.MONTHLY }.testTag("preset_choose_monthly")) {
                             RadioButton(selected = selectedCycle == BillingCycle.MONTHLY, onClick = { selectedCycle = BillingCycle.MONTHLY })
-                            Text(stringResource(R.string.preset_choose_monthly, formatPresetAmount(value), preset.currency))
+                            Text(stringResource(R.string.preset_choose_monthly, formatPresetAmount(value, preset.currency), preset.currency))
                         }
                     }
                     annual?.let { value ->
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { selectedCycle = BillingCycle.ANNUAL }.testTag("preset_choose_annual")) {
                             RadioButton(selected = selectedCycle == BillingCycle.ANNUAL, onClick = { selectedCycle = BillingCycle.ANNUAL })
-                            Text(stringResource(R.string.preset_choose_annual, formatPresetAmount(value), preset.currency))
+                            Text(stringResource(R.string.preset_choose_annual, formatPresetAmount(value, preset.currency), preset.currency))
                         }
                     }
                 }
@@ -1547,8 +1747,8 @@ private fun PresetRow(preset: PresetEntity, onClick: () -> Unit) {
         if (preset.plan_name.isNotEmpty()) Text(stringResource(R.string.preset_plan, preset.plan_name), style = MaterialTheme.typography.bodyMedium)
         Text(preset.category, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            preset.monthly_price?.let { Text(stringResource(R.string.preset_monthly_price, formatPresetAmount(it), preset.currency), style = MaterialTheme.typography.bodySmall) }
-            preset.annual_price?.let { Text(stringResource(R.string.preset_annual_price, formatPresetAmount(it), preset.currency), style = MaterialTheme.typography.bodySmall) }
+            preset.monthly_price?.let { Text(stringResource(R.string.preset_monthly_price, formatPresetAmount(it, preset.currency), preset.currency), style = MaterialTheme.typography.bodySmall) }
+            preset.annual_price?.let { Text(stringResource(R.string.preset_annual_price, formatPresetAmount(it, preset.currency), preset.currency), style = MaterialTheme.typography.bodySmall) }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
@@ -1563,7 +1763,10 @@ private fun presetSelection(preset: PresetEntity, cycle: BillingCycle): PresetSe
     categoryName = preset.category,
 )
 
-private fun formatPresetAmount(amount: Long): String = NumberFormat.getIntegerInstance(Locale.JAPAN).format(amount)
+private fun formatPresetAmount(amount: Long, currency: String): String = when (Currency.valueOf(currency)) {
+    Currency.JPY -> NumberFormat.getIntegerInstance(Locale.JAPAN).format(amount)
+    Currency.USD -> com.simplesubscriptionmanager.domain.formatAmountForInput(amount, Currency.USD)
+}
 
 private fun formatYen(amount: Long): String = NumberFormat.getIntegerInstance(Locale.JAPAN).format(amount)
 

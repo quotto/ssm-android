@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -82,7 +83,7 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun CategoryEditorLoadingScreen(onBack: () -> Unit) {
     Scaffold(
-        topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) } }, title = { Text(stringResource(R.string.category_heading)) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
+        topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) } }, title = { Text(stringResource(R.string.category_heading), style = MaterialTheme.typography.headlineSmall) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.testTag("category_editor_loading"))
@@ -94,7 +95,7 @@ internal fun CategoryEditorLoadingScreen(onBack: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun CategoryEditorLoadErrorScreen(onRetry: () -> Unit, onBack: () -> Unit) {
     Scaffold(
-        topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) } }, title = { Text(stringResource(R.string.category_heading)) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
+        topBar = { TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) } }, title = { Text(stringResource(R.string.category_heading), style = MaterialTheme.typography.headlineSmall) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).padding(24.dp),
@@ -118,14 +119,30 @@ internal fun CategoryManagementScreen(
     onDelete: suspend (Category) -> Result<Unit>,
     onDeleted: () -> Unit,
     onRetry: () -> Unit,
+    onDeletedConflict: () -> Unit = {},
+    shared: Boolean = false,
+    onRefresh: () -> Unit = {},
 ) {
     var pendingDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var deleteError by rememberSaveable { mutableStateOf(false) }
+    var deleteConflict by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val pending = categories.firstOrNull { it.id == pendingDeleteId }
     Scaffold(
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.category_heading)) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.category_heading), style = MaterialTheme.typography.headlineSmall) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                actions = {
+                    if (shared) {
+                        IconButton(onClick = onRefresh, modifier = Modifier.testTag("category_refresh")) {
+                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh_shared_data))
+                        }
+                    }
+                },
+            )
+        },
         floatingActionButton = {
             val addDescription = stringResource(R.string.category_add)
             FloatingActionButton(
@@ -167,7 +184,7 @@ internal fun CategoryManagementScreen(
                     CategoryManagementRow(
                         category = category,
                         onEdit = { onEdit(category.id) },
-                        onDelete = { pendingDeleteId = category.id; deleteError = false },
+                        onDelete = { pendingDeleteId = category.id; deleteError = false; deleteConflict = false },
                     )
                 }
             }
@@ -181,6 +198,13 @@ internal fun CategoryManagementScreen(
                 Column {
                     Text(stringResource(R.string.category_delete_message))
                     if (deleteError) Text(stringResource(R.string.delete_error), color = MaterialTheme.colorScheme.error)
+                    if (deleteConflict) {
+                        Text(stringResource(R.string.sharing_item_conflict), color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("category_delete_conflict"))
+                        TextButton(onClick = { pendingDeleteId = null; deleteConflict = false }, modifier = Modifier.testTag("category_delete_review_latest")) {
+                            Text(stringResource(R.string.sharing_review_latest))
+                        }
+                    }
                 }
             },
             dismissButton = {
@@ -188,14 +212,26 @@ internal fun CategoryManagementScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = !deleting,
+                    enabled = !deleting && !deleteConflict,
                     onClick = {
                         deleting = true
                         scope.launch {
                             val result = try { onDelete(pending) } catch (error: CancellationException) { throw error }
                             withContext(Dispatchers.Main.immediate) {
                                 deleting = false
-                                if (result.isSuccess) { pendingDeleteId = null; onDeleted() } else deleteError = true
+                                if (result.isSuccess) { pendingDeleteId = null; onDeleted() }
+                                else {
+                                    val conflict = result.exceptionOrNull() as? com.simplesubscriptionmanager.network.SharingItemConflictException
+                                    if (conflict != null && conflict.currentItem == null) {
+                                        pendingDeleteId = null
+                                        deleteConflict = false
+                                        deleteError = false
+                                        onDeletedConflict()
+                                    } else {
+                                        deleteConflict = conflict != null
+                                        deleteError = !deleteConflict
+                                    }
+                                }
                             }
                         }
                     },
@@ -247,15 +283,20 @@ internal fun CategoryEditorScreen(
     onSaved: () -> Unit,
     onBack: () -> Unit,
     onSavedCategory: (Category) -> Unit = {},
+    onReviewLatest: () -> Unit = {},
+    onDeletedConflict: () -> Unit = onBack,
 ) {
     var name by rememberSaveable(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
     var color by rememberSaveable(existing?.id) { mutableStateOf(existing?.color ?: DEFAULT_CATEGORY_COLOR) }
     var saving by remember { mutableStateOf(false) }
     var saveError by rememberSaveable(existing?.id) { mutableStateOf(false) }
+    var conflictError by rememberSaveable(existing?.id) { mutableStateOf(false) }
+    var conflictLatest by remember(existing?.id) { mutableStateOf<com.simplesubscriptionmanager.data.SharingCategorySnapshot?>(null) }
     var duplicateSaveError by rememberSaveable(existing?.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val normalizedName = name.trimEnd()
-    val validationError = validateName(name).exceptionOrNull()?.message
+    val validatedName = validateName(name)
+    val normalizedName = validatedName.getOrNull().orEmpty()
+    val validationError = validatedName.exceptionOrNull()?.message
     val duplicate = categories.any { it.id != existing?.id && it.name == normalizedName }
     val errorText = if (duplicate || duplicateSaveError) stringResource(R.string.category_duplicate) else validationError
     val dirty = normalizedName != existing?.name.orEmpty() || color != (existing?.color ?: DEFAULT_CATEGORY_COLOR)
@@ -263,7 +304,7 @@ internal fun CategoryEditorScreen(
         topBar = {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = onBack, enabled = !saving) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) } },
-                title = { Text(stringResource(if (existing == null) R.string.category_add else R.string.category_edit)) },
+                title = { Text(stringResource(if (existing == null) R.string.category_add else R.string.category_edit), style = MaterialTheme.typography.headlineSmall) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -311,6 +352,20 @@ internal fun CategoryEditorScreen(
                     }
                 }
                 if (saveError) Text(stringResource(R.string.save_error), color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                if (conflictError) {
+                    Text(stringResource(R.string.sharing_item_conflict), color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("category_conflict").semantics { liveRegion = LiveRegionMode.Polite })
+                    TextButton(onClick = {
+                        conflictLatest?.let { latest ->
+                            name = latest.name
+                            color = latest.color
+                        }
+                        conflictError = false
+                        onReviewLatest()
+                    }, modifier = Modifier.testTag("category_review_latest")) {
+                        Text(stringResource(R.string.sharing_review_latest))
+                    }
+                }
             }
             Button(
                 shape = MaterialTheme.shapes.medium,
@@ -325,6 +380,13 @@ internal fun CategoryEditorScreen(
                             withContext(Dispatchers.Main.immediate) { onSaved() }
                         } else if (result.exceptionOrNull() is DuplicateCategoryNameException) {
                             duplicateSaveError = true
+                        } else if (result.exceptionOrNull() is com.simplesubscriptionmanager.network.SharingItemConflictException) {
+                            val conflict = result.exceptionOrNull() as com.simplesubscriptionmanager.network.SharingItemConflictException
+                            val latest = (conflict.currentItem as? com.simplesubscriptionmanager.network.SharingConflictItem.Category)?.value
+                            if (latest == null) onDeletedConflict() else {
+                                conflictLatest = latest
+                                conflictError = true
+                            }
                         } else {
                             saveError = true
                         }

@@ -104,6 +104,11 @@ class SubscriptionRepositoryTest {
         var insertedCategory: CategoryEntity? = null
         var updatedRows: Int = 1
         var rows: List<SubscriptionEntity> = emptyList()
+        override suspend fun count(): Int = rows.size
+        override suspend fun countCategories(): Int = 0
+        override suspend fun findAllEntities(): List<SubscriptionEntity> = rows
+        override suspend fun deleteAll() = Unit
+        override suspend fun insertAll(subscriptions: List<SubscriptionEntity>) = Unit
         override fun observeAll(): Flow<List<SubscriptionWithCategory>> = flowOf(
             rows.map { row ->
                 SubscriptionWithCategory(

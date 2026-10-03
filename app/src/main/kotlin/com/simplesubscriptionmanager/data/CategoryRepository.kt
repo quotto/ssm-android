@@ -12,6 +12,8 @@ class CategoryRepository(
     private val dao: CategoryDao,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) {
+    suspend fun findEntity(id: String): CategoryEntity? = dao.findAllEntities().firstOrNull { it.id == id }
+
     val categories: Flow<List<Category>> = dao.observeAll().map { rows ->
         rows.mapNotNull { it.toDomain().getOrNull() }
     }
@@ -20,7 +22,7 @@ class CategoryRepository(
         val validated = validateCategory(category).getOrElse { return Result.failure(it) }
             .copy(id = idGenerator())
         return mapDuplicateFailure(runCatching {
-            dao.insert(validated.toEntity())
+            dao.insertIfBelowLimit(validated.toEntity())
             validated
         })
     }

@@ -14,6 +14,9 @@ data class CategoryEntity(
     @PrimaryKey val id: String,
     val name: String,
     val color: String,
+    val server_revision: Long? = null,
+    val created_at: Long? = null,
+    val updated_at: Long? = null,
 )
 
 fun CategoryEntity.toDomain(): Result<Category> =

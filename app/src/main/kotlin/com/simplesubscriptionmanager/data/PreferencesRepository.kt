@@ -17,6 +17,8 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) : Pre
     constructor(context: Context) : this(context.appPreferences)
 
     private val exchangeRateKey = longPreferencesKey("exchange_rate_jpy_per_usd")
+    private val sharingConsentVersionKey = androidx.datastore.preferences.core.stringPreferencesKey("sharing_consent_version")
+    private val sharingConsentAtKey = longPreferencesKey("sharing_consent_at_epoch_millis")
     private val lastVersionCheckLocalDateKey =
         androidx.datastore.preferences.core.stringPreferencesKey("last_preset_version_check_local_date")
     val exchangeRate: Flow<Long> = dataStore.data.map { it[exchangeRateKey] ?: DEFAULT_EXCHANGE_RATE }
@@ -26,6 +28,21 @@ class PreferencesRepository(private val dataStore: DataStore<Preferences>) : Pre
     suspend fun setExchangeRate(rate: Long) {
         require(rate > 0)
         dataStore.edit { it[exchangeRateKey] = rate }
+    }
+
+    suspend fun recordSharingConsent(version: String, atEpochMillis: Long) {
+        require(version == "sharing-consent-v1" && atEpochMillis > 0)
+        dataStore.edit {
+            it[sharingConsentVersionKey] = version
+            it[sharingConsentAtKey] = atEpochMillis
+        }
+    }
+
+    suspend fun latestSharingConsent(): com.simplesubscriptionmanager.sync.SharingConsent? {
+        val values = dataStore.data.first()
+        val version = values[sharingConsentVersionKey] ?: return null
+        val at = values[sharingConsentAtKey] ?: return null
+        return com.simplesubscriptionmanager.sync.SharingConsent(version, at)
     }
 
     override suspend fun markVersionCheckDate(date: LocalDate) {
