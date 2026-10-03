@@ -1,6 +1,7 @@
 package com.simplesubscriptionmanager.domain
 
 import java.math.BigInteger
+import java.util.Locale
 
 enum class BillingCycle { MONTHLY, ANNUAL }
 enum class Currency { JPY, USD }
@@ -8,6 +9,7 @@ enum class Status { ACTIVE, INACTIVE }
 
 private const val MAX_NAME_CODE_POINTS = 100
 const val MAX_SUBSCRIPTION_AMOUNT = 100_000_000L
+const val MAX_USD_SUBSCRIPTION_AMOUNT_CENTS = 10_000_000_000L
 const val SUMMARY_TOTAL_CAP_YEN = 1_000_000_000_000L
 
 data class TotalYen(val amount: Long, val isCapped: Boolean = false)
@@ -52,12 +54,59 @@ internal fun String.hasNameBoundaryWhitespace(): Boolean =
 private fun Char.isNameWhitespace(): Boolean =
     isWhitespace() || Character.isSpaceChar(this) || this == '\uFEFF'
 
-fun validateAmount(value: String): Result<Long> {
-    if (!value.matches(Regex("\\d+"))) return Result.failure(IllegalArgumentException("0以上の整数を入力してください"))
-    val amount = value.toLongOrNull() ?: return Result.failure(IllegalArgumentException("金額が大きすぎます"))
-    return if (amount in 0..MAX_SUBSCRIPTION_AMOUNT) Result.success(amount)
-    else if (amount > MAX_SUBSCRIPTION_AMOUNT) Result.failure(IllegalArgumentException("金額は100,000,000以下で入力してください"))
-    else Result.failure(IllegalArgumentException("0以上の整数を入力してください"))
+fun validateAmount(value: String, currency: Currency = Currency.JPY): Result<Long> = when (currency) {
+    Currency.JPY -> {
+        if (!value.matches(Regex("[0-9]+"))) {
+            Result.failure(IllegalArgumentException("0以上の整数を入力してください"))
+        } else {
+            val amount = value.toLongOrNull() ?: return Result.failure(IllegalArgumentException("金額が大きすぎます"))
+            validateStoredAmount(amount, currency)
+        }
+    }
+    Currency.USD -> {
+        if (!value.matches(Regex("[0-9]+(?:\\.[0-9]{1,2})?"))) {
+            Result.failure(IllegalArgumentException("米ドルの金額は小数点以下2桁までで入力してください"))
+        } else {
+            val parts = value.split('.', limit = 2)
+            val dollars = parts[0].toLongOrNull()
+                ?: return Result.failure(IllegalArgumentException("金額が大きすぎます"))
+            val cents = parts.getOrNull(1)?.let { fraction ->
+                when (fraction.length) {
+                    1 -> fraction[0].digitToInt() * 10L
+                    2 -> fraction.toLong()
+                    else -> 0L
+                }
+            } ?: 0L
+            val amount = try {
+                Math.addExact(Math.multiplyExact(dollars, 100L), cents)
+            } catch (_: ArithmeticException) {
+                return Result.failure(IllegalArgumentException("金額が大きすぎます"))
+            }
+            validateStoredAmount(amount, currency)
+        }
+    }
+}
+
+fun formatAmountForInput(amount: Long, currency: Currency): String {
+    validateStoredAmount(amount, currency).getOrElse { throw it }
+    return when (currency) {
+        Currency.JPY -> amount.toString()
+        Currency.USD -> "%d.%02d".format(Locale.ROOT, amount / 100, amount % 100)
+    }
+}
+
+fun validateStoredAmount(amount: Long, currency: Currency): Result<Long> {
+    val maximum = if (currency == Currency.JPY) MAX_SUBSCRIPTION_AMOUNT else MAX_USD_SUBSCRIPTION_AMOUNT_CENTS
+    if (amount < 0) return Result.failure(IllegalArgumentException("金額は0以上で入力してください"))
+    if (amount > maximum) {
+        val message = if (currency == Currency.JPY) {
+            "金額は100,000,000以下で入力してください"
+        } else {
+            "米ドルの金額は100,000,000.00以下で入力してください"
+        }
+        return Result.failure(IllegalArgumentException(message))
+    }
+    return Result.success(amount)
 }
 
 fun validateExchangeRate(value: String): Result<Long> {
@@ -82,12 +131,7 @@ fun validateStatus(value: String): Result<Status> = runCatching { Status.valueOf
 fun validateSubscription(subscription: Subscription, exchangeRate: Long? = null): Result<Subscription> {
     val serviceName = validateName(subscription.serviceName).getOrElse { return Result.failure(it) }
     val categoryName = validateOptionalName(subscription.categoryName.orEmpty()).getOrElse { return Result.failure(it) }
-    if (subscription.amount !in 0..MAX_SUBSCRIPTION_AMOUNT) {
-        if (subscription.amount > MAX_SUBSCRIPTION_AMOUNT) {
-            return Result.failure(IllegalArgumentException("金額は100,000,000以下で入力してください"))
-        }
-        return Result.failure(IllegalArgumentException("金額は0以上の整数で入力してください"))
-    }
+    validateStoredAmount(subscription.amount, subscription.currency).getOrElse { return Result.failure(it) }
     if (exchangeRate != null && exchangeRate < 1) {
         return Result.failure(IllegalArgumentException("換算レートは1以上の整数で入力してください"))
     }
@@ -99,16 +143,12 @@ private fun calculationFailure(): Result<Long> =
 
 private fun yenAmountResult(subscription: Subscription, exchangeRate: Long): Result<Long> {
     if (exchangeRate < 1) return Result.failure(IllegalArgumentException("換算レートは1以上の整数で入力してください"))
-    if (subscription.amount !in 0..MAX_SUBSCRIPTION_AMOUNT) {
-        return if (subscription.amount > MAX_SUBSCRIPTION_AMOUNT) {
-            Result.failure(IllegalArgumentException("金額は100,000,000以下で入力してください"))
-        } else {
-            Result.failure(IllegalArgumentException("金額は0以上の整数で入力してください"))
-        }
-    }
+    validateStoredAmount(subscription.amount, subscription.currency).getOrElse { return Result.failure(it) }
     if (subscription.currency == Currency.JPY) return Result.success(subscription.amount)
     return try {
-        Result.success(Math.multiplyExact(subscription.amount, exchangeRate))
+        val converted = BigInteger.valueOf(subscription.amount).multiply(BigInteger.valueOf(exchangeRate))
+        val divided = converted.divideAndRemainder(BigInteger.valueOf(100))
+        Result.success((divided[0] + if (divided[1].signum() == 0) BigInteger.ZERO else BigInteger.ONE).longValueExact())
     } catch (_: ArithmeticException) {
         calculationFailure()
     }
@@ -136,16 +176,12 @@ fun annualAmountYenResult(subscription: Subscription, exchangeRate: Long): Resul
 
 private fun exactYenAmount(subscription: Subscription, exchangeRate: Long): Result<BigInteger> {
     if (exchangeRate < 1) return Result.failure(IllegalArgumentException("換算レートは1以上の整数を入力してください"))
-    if (subscription.amount !in 0..MAX_SUBSCRIPTION_AMOUNT) {
-        return if (subscription.amount > MAX_SUBSCRIPTION_AMOUNT) {
-            Result.failure(IllegalArgumentException("金額は100,000,000以下で入力してください"))
-        } else {
-            Result.failure(IllegalArgumentException("金額は0以上の整数で入力してください"))
-        }
-    }
+    validateStoredAmount(subscription.amount, subscription.currency).getOrElse { return Result.failure(it) }
     val amount = BigInteger.valueOf(subscription.amount)
     return if (subscription.currency == Currency.USD) {
-        Result.success(amount.multiply(BigInteger.valueOf(exchangeRate)))
+        val converted = amount.multiply(BigInteger.valueOf(exchangeRate))
+        val divided = converted.divideAndRemainder(BigInteger.valueOf(100))
+        Result.success(divided[0] + if (divided[1].signum() == 0) BigInteger.ZERO else BigInteger.ONE)
     } else {
         Result.success(amount)
     }

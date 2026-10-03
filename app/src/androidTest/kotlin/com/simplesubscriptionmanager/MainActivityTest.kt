@@ -276,7 +276,7 @@ class MainActivityTest {
     @Test
     fun `summary displays capped total and cards display monthly pricing`() {
         runBlocking { PreferencesRepository(ApplicationProvider.getApplicationContext<Context>()).setExchangeRate(Long.MAX_VALUE) }
-        insert(Subscription("最大額", BillingCycle.MONTHLY, 100_000_000, Currency.USD, id = "550e8400-e29b-41d4-a716-446655440006"))
+        insert(Subscription("最大額", BillingCycle.MONTHLY, 10_000_000_000, Currency.USD, id = "550e8400-e29b-41d4-a716-446655440006"))
         insert(Subscription("年額サービス", BillingCycle.ANNUAL, 1_000, Currency.JPY, id = "550e8400-e29b-41d4-a716-446655440007"))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tab_summary").performClick()
@@ -481,6 +481,20 @@ class MainActivityTest {
     }
 
     @Test
+    fun `USD fractional input remains invalid when currency switches to JPY`() {
+        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+        composeRule.onNodeWithTag("service_name").performTextInput("小数ドル")
+        composeRule.onNodeWithTag("currency_usd").performClick()
+        composeRule.onNodeWithTag("amount").performTextInput("12.34")
+
+        composeRule.onNodeWithTag("currency_jpy").performClick()
+
+        composeRule.onNodeWithTag("amount").assertTextContains("12.34")
+        composeRule.onNodeWithTag("amount_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("save_subscription").assertIsNotEnabled()
+    }
+
+    @Test
     fun `preset button opens placeholder after selecting a category from the dropdown`() {
         insert(Subscription("既存", BillingCycle.MONTHLY, 100, Currency.JPY, categoryName = "仕事", id = "550e8400-e29b-41d4-a716-446655440010"))
         composeRule.onNodeWithTag("tab_list").performClick()
@@ -629,6 +643,17 @@ class MainActivityTest {
         composeRule.onNodeWithContentDescription("戻る").performClick()
         composeRule.onNodeWithText("編集対象").assertIsDisplayed()
         composeRule.onAllNodesWithText("編集対象変更").assertCountEquals(0)
+    }
+
+    @Test
+    fun `editing a saved USD amount displays two fractional digits`() {
+        val id = "550e8400-e29b-41d4-a716-446655440096"
+        insert(Subscription("ドル編集", BillingCycle.MONTHLY, 1230, Currency.USD, id = id))
+        composeRule.onNodeWithTag("tab_list").performClick()
+        composeRule.onNodeWithTag("subscription_card_$id").performClick()
+
+        composeRule.onNodeWithTag("currency_usd").assertIsSelected()
+        composeRule.onNodeWithTag("amount").assertTextContains("12.30")
     }
 
     @Test

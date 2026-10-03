@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import com.simplesubscriptionmanager.domain.validateCurrency
 import com.simplesubscriptionmanager.domain.validateName
+import com.simplesubscriptionmanager.domain.validateStoredAmount
 
 private const val MAX_PRESET_ID_CODE_POINTS = 64
 private const val MAX_PRESET_PLAN_NAME_CODE_POINTS = 100
@@ -35,13 +36,9 @@ fun validatePreset(preset: PresetEntity): Result<PresetEntity> {
     if (preset.monthly_price == null && preset.annual_price == null) {
         return Result.failure(IllegalArgumentException("月額または年額が必要です"))
     }
-    if (preset.monthly_price != null && preset.monthly_price < 0) {
-        return Result.failure(IllegalArgumentException("monthly_priceが不正です"))
-    }
-    if (preset.annual_price != null && preset.annual_price < 0) {
-        return Result.failure(IllegalArgumentException("annual_priceが不正です"))
-    }
-    validateCurrency(preset.currency).getOrElse { return Result.failure(it) }
+    val currency = validateCurrency(preset.currency).getOrElse { return Result.failure(it) }
+    preset.monthly_price?.let { validateStoredAmount(it, currency).getOrElse { return Result.failure(it) } }
+    preset.annual_price?.let { validateStoredAmount(it, currency).getOrElse { return Result.failure(it) } }
     return Result.success(preset)
 }
 

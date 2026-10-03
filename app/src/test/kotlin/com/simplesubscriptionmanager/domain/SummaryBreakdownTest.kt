@@ -49,7 +49,7 @@ class SummaryBreakdownTest {
     fun `annual summary converts monthly and USD values`() {
         val subscriptions = listOf(
             subscription("monthly", "月契約", 100),
-            subscription("annual-usd", "年契約", 10, BillingCycle.ANNUAL, Currency.USD),
+            subscription("annual-usd", "年契約", 1000, BillingCycle.ANNUAL, Currency.USD),
         )
 
         val summary = summarizeCategories(subscriptions, exchangeRate = 150, period = SummaryPeriod.ANNUAL).getOrThrow()

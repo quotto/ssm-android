@@ -1707,13 +1707,13 @@ private fun PresetSearchScreen(
                     monthly?.let { value ->
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { selectedCycle = BillingCycle.MONTHLY }.testTag("preset_choose_monthly")) {
                             RadioButton(selected = selectedCycle == BillingCycle.MONTHLY, onClick = { selectedCycle = BillingCycle.MONTHLY })
-                            Text(stringResource(R.string.preset_choose_monthly, formatPresetAmount(value), preset.currency))
+                            Text(stringResource(R.string.preset_choose_monthly, formatPresetAmount(value, preset.currency), preset.currency))
                         }
                     }
                     annual?.let { value ->
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { selectedCycle = BillingCycle.ANNUAL }.testTag("preset_choose_annual")) {
                             RadioButton(selected = selectedCycle == BillingCycle.ANNUAL, onClick = { selectedCycle = BillingCycle.ANNUAL })
-                            Text(stringResource(R.string.preset_choose_annual, formatPresetAmount(value), preset.currency))
+                            Text(stringResource(R.string.preset_choose_annual, formatPresetAmount(value, preset.currency), preset.currency))
                         }
                     }
                 }
@@ -1747,8 +1747,8 @@ private fun PresetRow(preset: PresetEntity, onClick: () -> Unit) {
         if (preset.plan_name.isNotEmpty()) Text(stringResource(R.string.preset_plan, preset.plan_name), style = MaterialTheme.typography.bodyMedium)
         Text(preset.category, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            preset.monthly_price?.let { Text(stringResource(R.string.preset_monthly_price, formatPresetAmount(it), preset.currency), style = MaterialTheme.typography.bodySmall) }
-            preset.annual_price?.let { Text(stringResource(R.string.preset_annual_price, formatPresetAmount(it), preset.currency), style = MaterialTheme.typography.bodySmall) }
+            preset.monthly_price?.let { Text(stringResource(R.string.preset_monthly_price, formatPresetAmount(it, preset.currency), preset.currency), style = MaterialTheme.typography.bodySmall) }
+            preset.annual_price?.let { Text(stringResource(R.string.preset_annual_price, formatPresetAmount(it, preset.currency), preset.currency), style = MaterialTheme.typography.bodySmall) }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
@@ -1763,7 +1763,10 @@ private fun presetSelection(preset: PresetEntity, cycle: BillingCycle): PresetSe
     categoryName = preset.category,
 )
 
-private fun formatPresetAmount(amount: Long): String = NumberFormat.getIntegerInstance(Locale.JAPAN).format(amount)
+private fun formatPresetAmount(amount: Long, currency: String): String = when (Currency.valueOf(currency)) {
+    Currency.JPY -> NumberFormat.getIntegerInstance(Locale.JAPAN).format(amount)
+    Currency.USD -> com.simplesubscriptionmanager.domain.formatAmountForInput(amount, Currency.USD)
+}
 
 private fun formatYen(amount: Long): String = NumberFormat.getIntegerInstance(Locale.JAPAN).format(amount)
 

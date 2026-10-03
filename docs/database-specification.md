@@ -17,7 +17,7 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 | Room SQLite | `subscription_manager.db` | 登録データ、カテゴリマスター、取得済みプリセット、保存済みプリセット版 | トランザクション |
 | Preferences DataStore | `app_preferences` | 換算レート、最終バージョン確認日 | キー単位の原子的更新 |
 
-すべての金額はSQLiteのINTEGER（Kotlin `Long`）で保存する。浮動小数点型は使用しない。日付・時刻はUTC Unixミリ秒、日付判定用の日付文字列は端末現地時刻のISO 8601形式（`yyyy-MM-dd`）を使用する。
+すべての金額はSQLiteのINTEGER（Kotlin `Long`）で保存する。浮動小数点型は使用しない。金額列の単位は通貨により異なり、JPYは円、USDはセントとする。日付・時刻はUTC Unixミリ秒、日付判定用の日付文字列は端末現地時刻のISO 8601形式（`yyyy-MM-dd`）を使用する。
 
 ## 3. Room SQLiteスキーマ
 
@@ -30,7 +30,7 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 | `id` | TEXT | 不可 | PK | UUID文字列。アプリ内で生成する。 |
 | `service_name` | TEXT | 不可 | 1〜100文字、先頭空白・制御文字なし | 末尾空白を削除済みのサービス名。 |
 | `billing_cycle` | TEXT | 不可 | `MONTHLY` / `ANNUAL` | 入力費用の支払周期。 |
-| `amount` | INTEGER | 不可 | 0以上100,000,000以下 | 支払周期に対応する費用。無料の場合は0。 |
+| `amount` | INTEGER | 不可 | JPY: 0〜100,000,000（円）、USD: 0〜10,000,000,000（セント） | 支払周期に対応する費用。無料の場合は0。 |
 | `currency` | TEXT | 不可 | `JPY` / `USD` | 費用の通貨。 |
 | `category_id` | TEXT | 可 | FK → `categories.id`、ON DELETE SET NULL | 未入力はNULL（カテゴリなし）。プリセットのカテゴリと独立して扱う。 |
 | `status` | TEXT | 不可 | `ACTIVE` / `INACTIVE` | 利用状況。 |
@@ -64,8 +64,8 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 | `service_name` | TEXT | 不可 | 1〜100文字 | APIの`serviceName`。 |
 | `plan_name` | TEXT | 不可 | 0〜100文字 | APIの`planName`。 |
 | `category` | TEXT | 不可 | 1〜50文字 | APIの`category`。 |
-| `monthly_price` | INTEGER | 可 | 0以上 | APIの`monthlyPrice`。NULLは月額設定なし。 |
-| `annual_price` | INTEGER | 可 | 0以上 | APIの`annualPrice`。NULLは年額設定なし。 |
+| `monthly_price` | INTEGER | 可 | JPY: 0〜100,000,000（円）、USD: 0〜10,000,000,000（セント） | APIの`monthlyPrice`。API上はJPYを円整数、USDをドル単位・小数点以下2桁までの数値で受信し、保存前にUSDをセントへ正規化する。NULLは月額設定なし。 |
+| `annual_price` | INTEGER | 可 | JPY: 0〜100,000,000（円）、USD: 0〜10,000,000,000（セント） | APIの`annualPrice`。API上はJPYを円整数、USDをドル単位・小数点以下2桁までの数値で受信し、保存前にUSDをセントへ正規化する。NULLは年額設定なし。 |
 | `currency` | TEXT | 不可 | `JPY` / `USD` | APIの`currency`。 |
 
 主キーは `(service_id, plan_id)` とする。検索用に `service_name`、`plan_name`、`category` のインデックスを作成する。APIレスポンス検証時に、月額・年額の少なくとも一方がNULL以外であることを確認する。
@@ -96,7 +96,7 @@ Firebase Authenticationの匿名認証状態・トークンはFirebase SDKの管
 
 新規登録時はUUIDと作成・更新日時を設定して `subscriptions` に追加する。未登録カテゴリ名がある場合はカテゴリ作成とsubscription追加を同一トランザクションで行う。変更時は対象IDの入力可能項目と `updated_at` だけを更新する。カテゴリ削除は外部キーのON DELETE SET NULLにより登録データを「カテゴリなし」とし、登録データ自体を保持する。
 
-保存前に、必須性、列挙値、文字数、先頭空白、制御文字、末尾空白の削除および金額の0以上100,000,000以下の整数を検証する。不正な入力はDBへ書き込まない。
+保存前に、必須性、列挙値、文字数、先頭空白、制御文字、末尾空白の削除および通貨別の金額範囲を検証する。不正な入力はDBへ書き込まない。JPYは0〜100,000,000円、USDは0〜10,000,000,000セントであり、入力されたUSD小数は保存前にセントへ正規化する。
 
 ### 5.2 プリセット同期
 
@@ -119,7 +119,7 @@ API要求はHTTPSのGETだけを用い、`Authorization: Bearer <Firebase ID tok
 | 登録データとプリセット | 独立して保持する。プリセットの洗い替え、通信失敗およびプリセット削除では登録データを変更しない。 |
 | 通信失敗 | 保存済みプリセットがあれば検索・選択に継続利用する。 |
 | 設定変更 | 換算レート更新後、登録データの費用を書き換えず、一覧・集計時に新レートを適用する。 |
-| バックアップ・移行 | Android Auto Backupと端末間転送の対象からアプリデータを除外する。アプリ独自のエクスポート・インポートは提供しない。 |
+| バックアップ・移行 | Android Auto Backupと端末間転送の対象からアプリデータを除外する。アプリ独自のエクスポート・インポートは提供しない。USD最小単位仕様へのDBマイグレーションは提供せず、変更前のDB、共有データおよびプリセット値との金額互換性は対象外とする。 |
 | ログ | アプリ独自の永続ログ、登録内容、換算レート、Firebase IDトークンおよびAPIエラー本文を保存・出力しない。 |
 
 ## 7. 共有機能のRoomスキーマ
@@ -204,7 +204,7 @@ snapshot適用時に`sharing_state`と同じトランザクションで全置換
 | `id` | TEXT PK、小文字UUID | `SubscriptionInput.id`。ID昇順でchunkを構成する。 |
 | `service_name` | TEXT NOT NULL、1〜100文字 | `SubscriptionInput.serviceName`。 |
 | `billing_cycle` | TEXT NOT NULL、`MONTHLY` / `ANNUAL` | `SubscriptionInput.billingCycle`。 |
-| `amount` | INTEGER NOT NULL、0〜100,000,000 | `SubscriptionInput.amount`。 |
+| `amount` | INTEGER NOT NULL、JPY: 0〜100,000,000（円）、USD: 0〜10,000,000,000（セント） | `SubscriptionInput.amount`。JSON上も通貨最小単位の整数で送信する。 |
 | `currency` | TEXT NOT NULL、`JPY` / `USD` | `SubscriptionInput.currency`。 |
 | `category_id` | TEXT NULL、小文字UUID | `SubscriptionInput.categoryId`。NULLはカテゴリなし。固定カテゴリ表のIDだけを参照できる。 |
 | `status` | TEXT NOT NULL、`ACTIVE` / `INACTIVE` | `SubscriptionInput.status`。 |

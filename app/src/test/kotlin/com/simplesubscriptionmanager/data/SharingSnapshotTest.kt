@@ -55,6 +55,33 @@ class SharingSnapshotTest {
     }
 
     @Test
+    fun `USD amounts are validated and serialized as cents`() {
+        val subscription = SharingSubscriptionSnapshot(
+            id = "22222222-2222-4222-8222-222222222222",
+            serviceName = "Example",
+            billingCycle = BillingCycle.MONTHLY,
+            amount = 1234,
+            currency = Currency.USD,
+            categoryId = category.id,
+            status = Status.ACTIVE,
+            createdAt = 1_000,
+            updatedAt = 1_000,
+        )
+        val snapshot = SharingWorkspaceSnapshot(
+            id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            revision = 1,
+            role = SharingRole.OWNER,
+            members = listOf(SharingMemberSnapshot("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", SharingRole.OWNER)),
+            categories = listOf(category),
+            subscriptions = listOf(subscription),
+        )
+
+        assertTrue(SharingSnapshotValidator.validate(snapshot).isSuccess)
+        assertTrue(snapshot.canonicalJson().contains("\"amount\":1234,\"currency\":\"USD\""))
+        assertTrue(SharingSnapshotValidator.validate(snapshot.copy(subscriptions = listOf(subscription.copy(amount = 10_000_000_001)))).isFailure)
+    }
+
+    @Test
     fun `invalid snapshot is rejected as a whole`() {
         val snapshot = SharingWorkspaceSnapshot(
             id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",

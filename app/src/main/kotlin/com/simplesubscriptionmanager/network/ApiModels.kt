@@ -3,6 +3,7 @@ package com.simplesubscriptionmanager.network
 /** The two public responses returned by the preset API. */
 data class PresetVersionResponse(val version: Long)
 
+/** 価格はJSONから読み取った後の内部最小通貨単位（JPYは円、USDはセント）で保持する。 */
 data class PresetPayload(
     val serviceId: String,
     val serviceName: String,

@@ -1,5 +1,7 @@
 package com.simplesubscriptionmanager.network
 
+import com.simplesubscriptionmanager.domain.Currency
+import com.simplesubscriptionmanager.domain.validateStoredAmount
 import com.squareup.moshi.JsonReader
 import com.squareup.moshi.JsonReader.Token
 import okio.Buffer
@@ -69,8 +71,8 @@ object PresetJsonParser {
         var planId: String? = null
         var planName: String? = null
         var category: String? = null
-        var monthlyPrice: Long? = null
-        var annualPrice: Long? = null
+        var monthlyPrice: BigDecimal? = null
+        var annualPrice: BigDecimal? = null
         var monthlySeen = false
         var annualSeen = false
         var currency: String? = null
@@ -87,11 +89,11 @@ object PresetJsonParser {
                 "category" -> category = requireText(reader, MAX_CATEGORY_CODE_POINTS, "presets[$index].category")
                 "monthlyPrice" -> {
                     monthlySeen = true
-                    monthlyPrice = readNullableNonNegativeLong(reader, "presets[$index].monthlyPrice")
+                    monthlyPrice = readNullablePrice(reader, "presets[$index].monthlyPrice")
                 }
                 "annualPrice" -> {
                     annualSeen = true
-                    annualPrice = readNullableNonNegativeLong(reader, "presets[$index].annualPrice")
+                    annualPrice = readNullablePrice(reader, "presets[$index].annualPrice")
                 }
                 "currency" -> {
                     currency = requireString(reader, "presets[$index].currency")
@@ -103,15 +105,19 @@ object PresetJsonParser {
         reader.endObject()
         if (!monthlySeen && !annualSeen) invalid("presets[$index] price")
         if (monthlyPrice == null && annualPrice == null) invalid("presets[$index] price")
+        val resolvedCurrency = currency ?: invalid("presets[$index].currency")
+        val currencyValue = Currency.valueOf(resolvedCurrency)
+        val normalizedMonthlyPrice = monthlyPrice?.let { normalizePrice(it, currencyValue, "presets[$index].monthlyPrice") }
+        val normalizedAnnualPrice = annualPrice?.let { normalizePrice(it, currencyValue, "presets[$index].annualPrice") }
         return PresetPayload(
             serviceId ?: invalid("presets[$index].serviceId"),
             serviceName ?: invalid("presets[$index].serviceName"),
             planId ?: invalid("presets[$index].planId"),
             planName ?: invalid("presets[$index].planName"),
             category ?: invalid("presets[$index].category"),
-            monthlyPrice,
-            annualPrice,
-            currency ?: invalid("presets[$index].currency"),
+            normalizedMonthlyPrice,
+            normalizedAnnualPrice,
+            resolvedCurrency,
         )
     }
 
@@ -121,14 +127,42 @@ object PresetJsonParser {
         return value
     }
 
-    private fun readNullableNonNegativeLong(reader: JsonReader, field: String): Long? {
+    private fun readNullablePrice(reader: JsonReader, field: String): BigDecimal? {
         if (reader.peek() == Token.NULL) {
             reader.nextNull<Unit>()
             return null
         }
-        val value = requireInteger(reader, field)
-        if (value < 0) invalid(field)
+        if (reader.peek() != Token.NUMBER) invalid(field)
+        val rawValue = reader.nextString()
+        if ('e' in rawValue.lowercase()) invalid(field)
+        val value = try {
+            BigDecimal(rawValue)
+        } catch (_: NumberFormatException) {
+            invalid(field)
+        }
+        if (value.signum() < 0) invalid(field)
         return value
+    }
+
+    private fun normalizePrice(value: BigDecimal, currency: Currency, field: String): Long {
+        val minorUnits = try {
+            when (currency) {
+                Currency.JPY -> value.toBigIntegerExact()
+                Currency.USD -> {
+                    if (value.scale() > 2) invalid(field)
+                    value.movePointRight(2).toBigIntegerExact()
+                }
+            }
+        } catch (_: ArithmeticException) {
+            invalid(field)
+        }
+        val amount = try {
+            minorUnits.longValueExact()
+        } catch (_: ArithmeticException) {
+            invalid(field)
+        }
+        validateStoredAmount(amount, currency).getOrElse { invalid(field) }
+        return amount
     }
 
     private fun requireInteger(reader: JsonReader, field: String): Long {

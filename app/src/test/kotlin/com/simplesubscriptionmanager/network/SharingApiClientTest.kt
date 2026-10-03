@@ -36,6 +36,28 @@ class SharingApiClientTest {
     }
 
     @Test
+    fun `USD subscription amount is parsed as integer cents and decimal JSON is rejected`() = runBlocking {
+        val usdSnapshot = validSnapshotJson().replace(
+            "\"amount\":500,\"currency\":\"JPY\"",
+            "\"amount\":1234,\"currency\":\"USD\"",
+        )
+        val client = SharingApiClient(
+            tokenProvider = IdTokenProvider { "token" },
+            transport = RecordingTransport(ApiHttpResponse(200, "application/json", usdSnapshot)),
+        )
+
+        assertEquals(1234L, client.getWorkspaceSnapshot().subscriptions.single().amount)
+
+        val decimalSnapshot = usdSnapshot.replace("\"amount\":1234", "\"amount\":12.34")
+        val decimalClient = SharingApiClient(
+            tokenProvider = IdTokenProvider { "token" },
+            transport = RecordingTransport(ApiHttpResponse(200, "application/json", decimalSnapshot)),
+        )
+        val error = runCatching { decimalClient.getWorkspaceSnapshot() }.exceptionOrNull() as SharingApiException
+        assertEquals(SharingApiFailureKind.INVALID_RESPONSE, error.kind)
+    }
+
+    @Test
     fun `401 refreshes token once and retries the identical request`() = runBlocking {
         val transport = RecordingTransport(
             ApiHttpResponse(401, "application/json", null),

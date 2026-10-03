@@ -27,10 +27,50 @@ class SubscriptionDomainTest {
     }
 
     @Test
+    fun `USD amount accepts up to two decimals and normalizes to cents`() {
+        assertEquals(1200L, validateAmount("12", Currency.USD).getOrThrow())
+        assertEquals(1230L, validateAmount("12.3", Currency.USD).getOrThrow())
+        assertEquals(1234L, validateAmount("12.34", Currency.USD).getOrThrow())
+        assertTrue(validateAmount(".5", Currency.USD).isFailure)
+        assertTrue(validateAmount("12.", Currency.USD).isFailure)
+        assertTrue(validateAmount("12.345", Currency.USD).isFailure)
+        assertTrue(validateAmount("12,34", Currency.USD).isFailure)
+        assertTrue(validateAmount("１２.３４", Currency.USD).isFailure)
+        assertTrue(validateAmount("12.34", Currency.JPY).isFailure)
+    }
+
+    @Test
+    fun `stored USD cents are displayed with exactly two fractional digits`() {
+        assertEquals("0.01", formatAmountForInput(1, Currency.USD))
+        assertEquals("12.30", formatAmountForInput(1230, Currency.USD))
+        assertEquals("12.34", formatAmountForInput(1234, Currency.USD))
+        assertEquals("1200", formatAmountForInput(1200, Currency.JPY))
+    }
+
+    @Test
+    fun `USD cents are converted to yen with ceiling division`() {
+        val monthly = Subscription("端数", BillingCycle.MONTHLY, 1, Currency.USD)
+        val annual = Subscription("端数", BillingCycle.ANNUAL, 1, Currency.USD)
+
+        assertEquals(2L, monthlyAmountYen(monthly, 160))
+        assertEquals(24L, annualAmountYen(monthly, 160))
+        assertEquals(1L, monthlyAmountYen(annual, 160))
+        assertEquals(2L, annualAmountYen(annual, 160))
+    }
+
+    @Test
     fun `amount is capped at one hundred million for input`() {
         assertTrue(validateAmount("100000000").isSuccess)
         assertTrue(validateAmount("100000001").isFailure)
         assertTrue(validateSubscription(Subscription("上限超過", BillingCycle.MONTHLY, 100000001, Currency.JPY)).isFailure)
+    }
+
+    @Test
+    fun `USD amount is capped at one hundred million dollars in cents`() {
+        assertEquals(MAX_USD_SUBSCRIPTION_AMOUNT_CENTS, validateAmount("100000000.00", Currency.USD).getOrThrow())
+        assertTrue(validateAmount("100000000.01", Currency.USD).isFailure)
+        assertTrue(validateSubscription(Subscription("上限", BillingCycle.MONTHLY, MAX_USD_SUBSCRIPTION_AMOUNT_CENTS, Currency.USD)).isSuccess)
+        assertTrue(validateSubscription(Subscription("上限超過", BillingCycle.MONTHLY, MAX_USD_SUBSCRIPTION_AMOUNT_CENTS + 1, Currency.USD)).isFailure)
     }
 
     @Test
@@ -61,7 +101,7 @@ class SubscriptionDomainTest {
         val subscription = Subscription(
             serviceName = "動画",
             billingCycle = BillingCycle.MONTHLY,
-            amount = 10,
+            amount = 1000,
             currency = Currency.USD,
             status = Status.ACTIVE,
         )
@@ -134,8 +174,8 @@ class SubscriptionDomainTest {
         val cases = listOf(
             Subscription("JPY月", BillingCycle.MONTHLY, 100, Currency.JPY) to (100L to 1200L),
             Subscription("JPY年", BillingCycle.ANNUAL, 1000, Currency.JPY) to (84L to 1000L),
-            Subscription("USD月", BillingCycle.MONTHLY, 10, Currency.USD) to (1600L to 19200L),
-            Subscription("USD年", BillingCycle.ANNUAL, 10, Currency.USD) to (134L to 1600L),
+            Subscription("USD月", BillingCycle.MONTHLY, 1000, Currency.USD) to (1600L to 19200L),
+            Subscription("USD年", BillingCycle.ANNUAL, 1000, Currency.USD) to (134L to 1600L),
         )
         cases.forEach { (subscription, expected) ->
             assertEquals(expected.first, monthlyAmountYen(subscription, 160))
@@ -145,7 +185,7 @@ class SubscriptionDomainTest {
 
     @Test
     fun `calculation reports overflow instead of wrapping`() {
-        val monthlyUsd = Subscription("上限", BillingCycle.MONTHLY, MAX_SUBSCRIPTION_AMOUNT, Currency.USD)
+        val monthlyUsd = Subscription("上限", BillingCycle.MONTHLY, MAX_USD_SUBSCRIPTION_AMOUNT_CENTS, Currency.USD)
         val usdResult = monthlyAmountYenResult(monthlyUsd, 2)
         assertTrue(usdResult.isSuccess)
 
@@ -160,7 +200,7 @@ class SubscriptionDomainTest {
 
     @Test
     fun `total reports overflow even when each annual amount fits`() {
-        val amount = MAX_SUBSCRIPTION_AMOUNT
+        val amount = MAX_USD_SUBSCRIPTION_AMOUNT_CENTS
         val subscriptions = listOf(
             Subscription("一件目", BillingCycle.ANNUAL, amount, Currency.USD),
             Subscription("二件目", BillingCycle.ANNUAL, amount, Currency.USD),
@@ -186,14 +226,14 @@ class SubscriptionDomainTest {
 
     @Test
     fun `summary recalculates USD values with the supplied exchange rate`() {
-        val subscription = Subscription("為替", BillingCycle.MONTHLY, 10, Currency.USD)
+        val subscription = Subscription("為替", BillingCycle.MONTHLY, 1000, Currency.USD)
         assertEquals(1600L, totalMonthlyYenDisplayResult(listOf(subscription), 160).getOrThrow().amount)
         assertEquals(2000L, totalMonthlyYenDisplayResult(listOf(subscription), 200).getOrThrow().amount)
     }
 
     @Test
     fun `individual USD calculation keeps arbitrary precision at maximum rate`() {
-        val subscription = Subscription("最大換算", BillingCycle.MONTHLY, MAX_SUBSCRIPTION_AMOUNT, Currency.USD)
+        val subscription = Subscription("最大換算", BillingCycle.MONTHLY, MAX_USD_SUBSCRIPTION_AMOUNT_CENTS, Currency.USD)
         val expected = BigInteger.valueOf(MAX_SUBSCRIPTION_AMOUNT).multiply(BigInteger.valueOf(Long.MAX_VALUE))
         assertEquals(expected, monthlyAmountYenExact(subscription, Long.MAX_VALUE).getOrThrow())
         assertEquals(expected.multiply(BigInteger.valueOf(12)), annualAmountYenExact(subscription, Long.MAX_VALUE).getOrThrow())
