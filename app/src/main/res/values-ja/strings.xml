@@ -51,7 +51,7 @@
     <string name="invite_expires_at">有効期限: %1$s</string>
     <string name="invite_failed">招待を確認できません。通信が使える状態で再度お試しください</string>
     <string name="invite_reopen_to_retry">参加処理を完了できませんでした。通信が使える状態で招待URLをもう一度開いてください。</string>
-    <string name="app_name">サブスクリプション管理</string>
+    <string name="app_name">シンプルサブスク管理</string>
     <string name="tab_summary">サマリー</string>
     <string name="tab_list">一覧</string>
     <string name="tab_category">カテゴリ</string>

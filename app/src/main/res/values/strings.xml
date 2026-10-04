@@ -29,7 +29,7 @@
     <string name="sharing_item_conflict">このサブスクリプションは更新されています</string>
     <string name="sharing_item_deleted">この項目は削除されています。</string>
     <string name="sharing_review_latest">最新版を確認</string>
-    <string name="app_name">サブスクリプション管理</string>
+    <string name="app_name">シンプルサブスク管理</string>
     <string name="tab_summary">サマリー</string>
     <string name="tab_list">一覧</string>
     <string name="tab_category">カテゴリ</string>
