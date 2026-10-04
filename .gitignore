@@ -9,6 +9,7 @@ app/build/
 *.keystore
 captures/
 .idea/
+.wrangler/
 *.iml
 work/
 planning
