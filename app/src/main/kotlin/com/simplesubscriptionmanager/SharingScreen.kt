@@ -123,7 +123,7 @@ internal fun SharingScreen(
                     }
                     if (state.pending) Text(stringResource(R.string.sharing_pending))
                     Text(stringResource(R.string.sharing_consent_description))
-                    PolicyLinks(::openPolicy, showPrivacy = false)
+                    PolicyLinks(::openPolicy)
                     if (policyError) Text(stringResource(R.string.external_link_error), color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.testTag("sharing_policy_error").semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
                     Row(Modifier.fillMaxWidth()) {
