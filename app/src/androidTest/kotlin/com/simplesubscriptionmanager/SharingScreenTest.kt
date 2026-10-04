@@ -35,6 +35,18 @@ class SharingScreenTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun sharingStartShowsTermsAndPrivacyPolicyLinks() {
+        compose.setContent {
+            SubscriptionManagerTheme {
+                SharingScreen(MainViewModel.SharingUiState())
+            }
+        }
+
+        compose.onNodeWithText("利用規約").assertIsDisplayed()
+        compose.onNodeWithText("プライバシーポリシー").assertIsDisplayed()
+    }
+
+    @Test
     fun consentGatesStartAndFailureCanBeRetriedToOwnerState() {
         var state by mutableStateOf(MainViewModel.SharingUiState())
         var calls = 0
