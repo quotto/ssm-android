@@ -11,7 +11,7 @@
 | `android-production.yml` | `main` への push、または手動実行 | production の設定検証、unit/lint、Pixel API 31/36 の GMD UI テスト、成功後の署名済み production AAB と mapping/native symbols 作成 | `contents: read`、production 環境、AABとmapping/native symbolsのartifactおよび失敗診断を14日保存。E2E失敗は常時非ブロッキングで警告・診断を残す |
 | `android-play-internal.yml` | `main` 上の `workflow_dispatch` のみ | 明示した品質ゲートrun IDとversionCodeの run・成果物・provenance・SHA-256・AAB実体を検証し、内部テストへ配布 | `actions: read`、`contents: read`、production 環境、配布実績を90日保存、同時実行をキャンセルしない |
 
-production 品質ゲートのAPI 31/36 GMD E2Eは常時非ブロッキングです。失敗時もジョブは警告付きで完了し、失敗診断artifactとrun summaryを保存したうえで、unit/lint、設定検証および署名済みAABの必須ゲートが成功していれば成果物を作成します。Play配布用AAB artifactには従来どおりAAB、metadata、SHA-256だけを保存し、R8 mappingとnative debug symbolsは `production-debug-symbols-<run_id>` artifactへ分けて14日保存します。R8の難読化はproductionReleaseだけに適用します。手動配布は品質ゲートのAAB成果物を再ビルドせず、その成果物だけを検証して使用します。全ての外部 Action は完全な commit SHA で固定します。
+production 品質ゲートのAPI 31/36 GMD E2Eは常時非ブロッキングです。失敗時もジョブは警告付きで完了し、失敗診断artifactとrun summaryを保存したうえで、unit/lint、設定検証および署名済みAABの必須ゲートが成功していれば成果物を作成します。Play配布用AAB artifactには従来どおりAAB、metadata、SHA-256だけを保存し、R8 mappingとnative debug symbolsは `production-debug-symbols-<run_id>` artifactへ分けて14日保存します。native debug symbolsのZIPが生成されない場合は、状態ファイルとrun summaryに記録してmappingとAABの保存を続けます。R8の難読化はproductionReleaseだけに適用します。手動配布は品質ゲートのAAB成果物を再ビルドせず、その成果物だけを検証して使用します。全ての外部 Action は完全な commit SHA で固定します。
 
 同一PRの新しい実行を優先するため `android-pr.yml` だけ `cancel-in-progress: true` とし、成果物の検証・配布を行う `android-staging-distribute.yml`、`android-production.yml`、`android-play-internal.yml` は全て `false` です。
 
@@ -62,7 +62,7 @@ CI の production 品質ゲートは workflow 内で次の構成を実行しま�
 
 1. Firebase/API/version の設定を検証する。
 2. production unit test と lint、および software rendering の Pixel API 31、API 36 GMD UI テストを別runnerで並列実行する。
-3. unit/lintと設定検証が成功すれば、E2Eの成否にかかわらず署名済み production AAB、metadata、SHA-256 と productionRelease の mapping/native symbols を作成し、それぞれのartifactを14日保存する。native symbolsのZIP生成には `mergeProductionReleaseNativeDebugMetadata` も明示実行する。E2E失敗時は警告、run summary、失敗診断artifactを残す。
+3. unit/lintと設定検証が成功すれば、E2Eの成否にかかわらず署名済み production AAB、metadata、SHA-256 と productionRelease の mapping/native symbols を作成し、それぞれのartifactを14日保存する。native symbolsのZIP生成には `mergeProductionReleaseNativeDebugMetadata` も明示実行する。ZIPが生成されない場合は状態をartifactとrun summaryに残して、AABとmappingの保存を続ける。E2E失敗時は警告、run summary、失敗診断artifactを残す。
 
 ローカルでは、設定ファイルを別途配置した上で staging の通常検証を実行します。
 
