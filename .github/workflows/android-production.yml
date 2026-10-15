@@ -366,10 +366,17 @@ jobs:
           mapping="app/build/outputs/mapping/productionRelease/mapping.txt"
           native_symbols="app/build/outputs/native-debug-symbols/productionRelease/native-debug-symbols.zip"
           test -s "$mapping"
-          test -s "$native_symbols"
           mkdir -p production-debug-symbols
           cp -- "$mapping" production-debug-symbols/mapping.txt
-          cp -- "$native_symbols" production-debug-symbols/native-debug-symbols.zip
+          if [[ -s "$native_symbols" ]]; then
+            cp -- "$native_symbols" production-debug-symbols/native-debug-symbols.zip
+          else
+            printf '%s\n' \
+              'The production build did not produce a native debug symbols archive. Review the Gradle native debug metadata task output to determine why.' \
+              > production-debug-symbols/native-debug-symbols-unavailable.txt
+            echo "::warning::Production native debug symbols were unavailable; continuing with the AAB and R8 mapping artifact upload."
+            echo "The production build did not generate native debug symbols. Review the Gradle native debug metadata task output; the AAB and R8 mapping artifact upload will continue." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload signed production AAB and metadata for 14 days
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
