@@ -313,7 +313,7 @@ jobs:
           test -n "$ANDROID_UPLOAD_KEY_ALIAS"
           test -n "$ANDROID_UPLOAD_KEYSTORE_PASSWORD"
           test -n "$ANDROID_UPLOAD_KEY_PASSWORD"
-          ./gradlew bundleProductionRelease --no-daemon --stacktrace -PproductionGate=true
+          ./gradlew bundleProductionRelease :app:mergeProductionReleaseNativeDebugMetadata --no-daemon --stacktrace -PproductionGate=true
 
       - name: Verify AAB signature and write traceable metadata
         if: success()
@@ -358,10 +358,31 @@ jobs:
           )
           PY
 
+      - name: Collect production mapping and native debug symbols
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapping="app/build/outputs/mapping/productionRelease/mapping.txt"
+          native_symbols="app/build/outputs/native-debug-symbols/productionRelease/native-debug-symbols.zip"
+          test -s "$mapping"
+          test -s "$native_symbols"
+          mkdir -p production-debug-symbols
+          cp -- "$mapping" production-debug-symbols/mapping.txt
+          cp -- "$native_symbols" production-debug-symbols/native-debug-symbols.zip
+
       - name: Upload signed production AAB and metadata for 14 days
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: production-release-${{ github.run_id }}
           path: artifact/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload production mapping and native debug symbols for 14 days
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: production-debug-symbols-${{ github.run_id }}
+          path: production-debug-symbols/
           if-no-files-found: error
           retention-days: 14

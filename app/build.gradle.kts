@@ -151,6 +151,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            ndk {
+                debugSymbolLevel = "FULL"
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (uploadSigningConfigured) {
                 signingConfig = signingConfigs.getByName("upload")
@@ -185,6 +188,14 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+}
+
+androidComponents {
+    beforeVariants { variant ->
+        if (variant.name == "productionRelease") {
+            variant.isMinifyEnabled = true
+        }
+    }
 }
 
 dependencies {

@@ -8,10 +8,10 @@
 | --- | --- | --- | --- |
 | `android-pr.yml` | `main` を対象とする同一リポジトリ PR の作成・更新・Ready for review | staging の unit test、lint、release APK 作成、追跡用 metadata/SHA-256 と承認済み Firebase CLI lock 付き成果物保存 | `contents: read`、staging APK と検証情報を14日保存。fork PR にはジョブを実行せず、Secrets は渡さない |
 | `android-staging-distribute.yml` | `android-pr.yml` の成功した `pull_request` run 完了 | 完了済み run の成果物・PR provenance・署名・APK identity を検証し、Firebase App Distribution へ配布 | `actions: read`、`pull-requests: read`、`staging` 環境。配布対象は検証済み成果物のみ |
-| `android-production.yml` | `main` への push、または手動実行 | production の設定検証、unit/lint、Pixel API 31/36 の GMD UI テスト、成功後の署名済み production AAB 作成 | `contents: read`、production 環境、成功成果物と失敗診断を14日保存。E2E失敗は常時非ブロッキングで警告・診断を残す |
+| `android-production.yml` | `main` への push、または手動実行 | production の設定検証、unit/lint、Pixel API 31/36 の GMD UI テスト、成功後の署名済み production AAB と mapping/native symbols 作成 | `contents: read`、production 環境、AABとmapping/native symbolsのartifactおよび失敗診断を14日保存。E2E失敗は常時非ブロッキングで警告・診断を残す |
 | `android-play-internal.yml` | `main` 上の `workflow_dispatch` のみ | 明示した品質ゲートrun IDとversionCodeの run・成果物・provenance・SHA-256・AAB実体を検証し、内部テストへ配布 | `actions: read`、`contents: read`、production 環境、配布実績を90日保存、同時実行をキャンセルしない |
 
-production 品質ゲートのAPI 31/36 GMD E2Eは常時非ブロッキングです。失敗時もジョブは警告付きで完了し、失敗診断artifactとrun summaryを保存したうえで、unit/lint、設定検証および署名済みAABの必須ゲートが成功していれば成果物を作成します。手動配布は品質ゲートの成果物を再ビルドせず、その成果物だけを検証して使用します。全ての外部 Action は完全な commit SHA で固定します。
+production 品質ゲートのAPI 31/36 GMD E2Eは常時非ブロッキングです。失敗時もジョブは警告付きで完了し、失敗診断artifactとrun summaryを保存したうえで、unit/lint、設定検証および署名済みAABの必須ゲートが成功していれば成果物を作成します。Play配布用AAB artifactには従来どおりAAB、metadata、SHA-256だけを保存し、R8 mappingとnative debug symbolsは `production-debug-symbols-<run_id>` artifactへ分けて14日保存します。R8の難読化はproductionReleaseだけに適用します。手動配布は品質ゲートのAAB成果物を再ビルドせず、その成果物だけを検証して使用します。全ての外部 Action は完全な commit SHA で固定します。
 
 同一PRの新しい実行を優先するため `android-pr.yml` だけ `cancel-in-progress: true` とし、成果物の検証・配布を行う `android-staging-distribute.yml`、`android-production.yml`、`android-play-internal.yml` は全て `false` です。
 
@@ -62,7 +62,7 @@ CI の production 品質ゲートは workflow 内で次の構成を実行しま�
 
 1. Firebase/API/version の設定を検証する。
 2. production unit test と lint、および software rendering の Pixel API 31、API 36 GMD UI テストを別runnerで並列実行する。
-3. unit/lintと設定検証が成功すれば、E2Eの成否にかかわらず署名済み production AAB、metadata、SHA-256 を作成し、14日保存する。E2E失敗時は警告、run summary、失敗診断artifactを残す。
+3. unit/lintと設定検証が成功すれば、E2Eの成否にかかわらず署名済み production AAB、metadata、SHA-256 と productionRelease の mapping/native symbols を作成し、それぞれのartifactを14日保存する。native symbolsのZIP生成には `mergeProductionReleaseNativeDebugMetadata` も明示実行する。E2E失敗時は警告、run summary、失敗診断artifactを残す。
 
 ローカルでは、設定ファイルを別途配置した上で staging の通常検証を実行します。
 
@@ -117,7 +117,7 @@ adb -s <起動済み端末のシリアル> install -r app/build/outputs/apk/stag
 1. main へ変更を push します。手動実行する場合も main の ref から起動します。
 2. production Environment の保護承認後、設定検証に続いてunit/lintとAPI 31/36 GMDが並列実行され、すべて完了することを確認します。
 3. API 31/36のE2Eが失敗しても品質ゲートは警告付きで継続します。失敗診断とrun summaryを確認し、unit test、lint、設定検証および署名の失敗とは分けて対応します。
-4. 成果物の metadata と SHA-256 を run に紐付けて保存します。失敗時は14日保存された診断 artifact と最初の失敗 step を確認します。
+4. AABとmetadata/SHA-256を含む `production-release-<run_id>`、mappingとnative symbolsを含む `production-debug-symbols-<run_id>` がrunに紐付いて保存されることを確認します。各artifactと失敗診断は14日保存されます。失敗時は診断artifactと最初の失敗stepを確認します。
 
 ### Play 内部テスト手動配布
 
