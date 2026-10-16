@@ -298,7 +298,7 @@ Activityは受領URIのscheme、host、path形式、token形式を検証する�
 
 ### 7.10 ビルド設定と依存関係
 
-- `SHARING_TERMS_URL`と`SHARING_PRIVACY_URL`をGradle propertyまたは環境変数からBuildConfigへ注入する。現時点では外部注入されたダミーHTTPS URLを許容し、そのまま外部ページへ遷移する。
+- `SHARING_TERMS_URL`と`SHARING_PRIVACY_URL`をGradle propertyまたは環境変数からBuildConfigへ注入する。GitHub Actionsではstaging / production Environmentごとに同名の値を登録する。開発用ビルドでは外部注入されたダミーHTTPS URLを許容し、そのまま外部ページへ遷移する。
 - App Links hostも環境別設定から注入し、stagingとproductionで異なるHTTPSホストを必須とする。各環境ではAPI base URLと同じhostnameを使用できる。
 - ZXing CoreをQR生成に限定して追加する。カメラ権限、QR読取、履歴保存は追加しない。
 - 現段階では外部注入されたダミーHTTPS URLでもビルド可能とし、そのページへ通常どおり遷移する。

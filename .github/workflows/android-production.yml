@@ -16,79 +16,19 @@ concurrency:
 env:
   VERSION_MAJOR: ${{ vars.VERSION_MAJOR }}
   VERSION_MINOR: ${{ vars.VERSION_MINOR }}
-  PRODUCTION_API_BASE_URL: ${{ vars.PRODUCTION_API_BASE_URL }}
-  STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
-  SHARING_TERMS_URL: ${{ vars.SHARING_TERMS_URL }}
-  SHARING_PRIVACY_URL: ${{ vars.SHARING_PRIVACY_URL }}
-  STAGING_SHARING_LINK_BASE_URL: ${{ vars.STAGING_SHARING_LINK_BASE_URL }}
-  PRODUCTION_SHARING_LINK_BASE_URL: ${{ vars.PRODUCTION_SHARING_LINK_BASE_URL }}
   FIREBASE_APP_ID_PRODUCTION: ${{ vars.FIREBASE_APP_ID_PRODUCTION }}
 
 jobs:
-  validate-production-environment:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    environment:
-      name: production
-    steps:
-      - name: Validate protected production inputs
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "$VERSION_MAJOR" && [[ "$VERSION_MAJOR" =~ ^[0-9]+$ ]]
-          test -n "$VERSION_MINOR" && [[ "$VERSION_MINOR" =~ ^[0-9]+$ ]]
-          test -n "$PRODUCTION_API_BASE_URL"
-          test -n "$SHARING_TERMS_URL"
-          test -n "$SHARING_PRIVACY_URL"
-          test -n "$STAGING_SHARING_LINK_BASE_URL"
-          test -n "$PRODUCTION_SHARING_LINK_BASE_URL"
-          test -n "${STAGING_API_BASE_URL:-https://ssm-stg.wackwack.net}"
-          test -n "$FIREBASE_APP_ID_PRODUCTION"
-          [[ "$FIREBASE_APP_ID_PRODUCTION" =~ ^1:[0-9]+:android:[a-f0-9]+$ ]]
-          python3 - <<'PY'
-          import os
-          from urllib.parse import urlparse
-
-          production = os.environ["PRODUCTION_API_BASE_URL"]
-          staging = os.environ.get("STAGING_API_BASE_URL") or "https://ssm-stg.wackwack.net"
-          for name, value in (("production", production), ("staging", staging)):
-              parsed = urlparse(value)
-              if (
-                  parsed.scheme != "https"
-                  or not parsed.hostname
-                  or parsed.username is not None
-                  or parsed.password is not None
-                  or parsed.query
-                  or parsed.fragment
-                  or parsed.path.endswith("/")
-                  or value != value.strip()
-              ):
-                  raise SystemExit(f"invalid {name} API base URL")
-          if production.rstrip("/") == staging.rstrip("/"):
-              raise SystemExit("production and staging API base URLs must differ")
-          for name in ("SHARING_TERMS_URL", "SHARING_PRIVACY_URL"):
-              value = os.environ[name]
-              parsed = urlparse(value)
-              if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
-                  raise SystemExit(f"invalid {name}")
-          links = []
-          for name in ("STAGING_SHARING_LINK_BASE_URL", "PRODUCTION_SHARING_LINK_BASE_URL"):
-              link = urlparse(os.environ[name])
-              if link.scheme != "https" or not link.hostname or link.path not in ("", "/") or link.query or link.fragment or link.port is not None:
-                  raise SystemExit(f"invalid {name}")
-              if link.hostname.endswith((".invalid", ".test")):
-                  raise SystemExit(f"{name} hostname must be real")
-              links.append(link.hostname)
-          if links[0] == links[1]:
-              raise SystemExit("staging and production sharing link hostnames must differ")
-          PY
-
   production-quality-gate:
-    needs: validate-production-environment
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment:
       name: production
+    env:
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+      SHARING_TERMS_URL: ${{ vars.SHARING_TERMS_URL }}
+      SHARING_PRIVACY_URL: ${{ vars.SHARING_PRIVACY_URL }}
+      SHARING_LINK_BASE_URL: ${{ vars.SHARING_LINK_BASE_URL }}
     steps:
       - name: Check out the pushed revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -140,12 +80,16 @@ jobs:
         run: ./gradlew testProductionDebugUnitTest lintProductionDebug --no-daemon --stacktrace -PproductionGate=true
 
   production-ui-tests:
-    needs: validate-production-environment
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment:
       name: production
+    env:
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+      SHARING_TERMS_URL: ${{ vars.SHARING_TERMS_URL }}
+      SHARING_PRIVACY_URL: ${{ vars.SHARING_PRIVACY_URL }}
+      SHARING_LINK_BASE_URL: ${{ vars.SHARING_LINK_BASE_URL }}
     strategy:
       fail-fast: false
       matrix:
@@ -258,6 +202,11 @@ jobs:
     timeout-minutes: 30
     environment:
       name: production
+    env:
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+      SHARING_TERMS_URL: ${{ vars.SHARING_TERMS_URL }}
+      SHARING_PRIVACY_URL: ${{ vars.SHARING_PRIVACY_URL }}
+      SHARING_LINK_BASE_URL: ${{ vars.SHARING_LINK_BASE_URL }}
     steps:
       - name: Check out the pushed revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

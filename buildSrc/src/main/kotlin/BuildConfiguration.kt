@@ -37,6 +37,10 @@ object BuildConfiguration {
         requireHttpsBaseUrl(stagingUrl, "STAGING_API_BASE_URL")
     }
 
+    fun requireApiUrl(apiBaseUrl: String) {
+        requireHttpsBaseUrl(apiBaseUrl, "API_BASE_URL")
+    }
+
     fun requireFirebaseApplicationId(actualApplicationId: String, expectedApplicationId: String) {
         require(actualApplicationId == expectedApplicationId) {
             "Firebase application id must be $expectedApplicationId"

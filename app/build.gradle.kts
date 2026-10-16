@@ -20,10 +20,11 @@ val localProperties = Properties().apply {
     }
 }
 
-fun configuredValue(name: String, environmentName: String = name): String? =
+fun configuredValue(name: String, localPropertyName: String = name): String? =
     providers.gradleProperty(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
-        ?: providers.environmentVariable(environmentName).orNull?.trim()?.takeIf { it.isNotEmpty() }
-        ?: localProperties.getProperty(name)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: providers.environmentVariable(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: providers.gradleProperty(localPropertyName).orNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: localProperties.getProperty(localPropertyName)?.trim()?.takeIf { it.isNotEmpty() }
 
 val appVersion = BuildConfiguration.resolveVersion(
     environment = listOf(
@@ -39,23 +40,20 @@ val appVersion = BuildConfiguration.resolveVersion(
     }.toMap(),
 )
 
-val stagingApiBaseUrl = configuredValue("stagingApiBaseUrl", "STAGING_API_BASE_URL")
-    ?: "https://ssm-stg.wackwack.net"
-BuildConfiguration.requireStagingUrl(stagingApiBaseUrl)
-val configuredProductionApiBaseUrl = configuredValue("productionApiBaseUrl", "PRODUCTION_API_BASE_URL")
-// A non-routable value keeps local productionDebug unit tests deterministic;
-// productionGate always requires the protected real endpoint below.
-val productionApiBaseUrl = configuredProductionApiBaseUrl ?: "https://production.invalid"
-val sharingTermsUrl = configuredValue("sharingTermsUrl", "SHARING_TERMS_URL").orEmpty()
-val sharingPrivacyUrl = configuredValue("sharingPrivacyUrl", "SHARING_PRIVACY_URL").orEmpty()
-val stagingSharingLinkBaseUrl = configuredValue("stagingSharingLinkBaseUrl", "STAGING_SHARING_LINK_BASE_URL").orEmpty()
-val productionSharingLinkBaseUrl = configuredValue("productionSharingLinkBaseUrl", "PRODUCTION_SHARING_LINK_BASE_URL").orEmpty()
+data class EnvironmentConfiguration(
+    val apiBaseUrl: String,
+    val sharingTermsUrl: String,
+    val sharingPrivacyUrl: String,
+    val sharingLinkHost: String,
+)
+
 fun requirePolicyUrl(url: String, name: String) {
     val parsed = URI(url)
-    require(parsed.scheme == "https" && !parsed.host.isNullOrBlank() && parsed.userInfo == null) { "$name must be an HTTPS URL" }
+    require(parsed.scheme == "https" && !parsed.host.isNullOrBlank() && parsed.userInfo == null) {
+        "$name must be an HTTPS URL"
+    }
 }
-requirePolicyUrl(sharingTermsUrl, "sharingTermsUrl")
-requirePolicyUrl(sharingPrivacyUrl, "sharingPrivacyUrl")
+
 fun requireSharingLinkHost(url: String, name: String): String {
     requirePolicyUrl(url, name)
     val parsed = URI(url)
@@ -63,13 +61,40 @@ fun requireSharingLinkHost(url: String, name: String): String {
     require(parsed.query == null && parsed.fragment == null && parsed.port == -1) { "$name must be an origin" }
     return requireNotNull(parsed.host)
 }
-val stagingSharingLinkHost = requireSharingLinkHost(stagingSharingLinkBaseUrl, "stagingSharingLinkBaseUrl")
-val productionSharingLinkHost = requireSharingLinkHost(productionSharingLinkBaseUrl, "productionSharingLinkBaseUrl")
-require(stagingSharingLinkHost != productionSharingLinkHost) { "staging and production sharing link hostnames must differ" }
-val uploadKeystorePath = configuredValue("androidUploadKeystorePath", "ANDROID_UPLOAD_KEYSTORE_PATH")
-val uploadKeyAlias = configuredValue("androidUploadKeyAlias", "ANDROID_UPLOAD_KEY_ALIAS")
-val uploadKeystorePassword = configuredValue("androidUploadKeystorePassword", "ANDROID_UPLOAD_KEYSTORE_PASSWORD")
-val uploadKeyPassword = configuredValue("androidUploadKeyPassword", "ANDROID_UPLOAD_KEY_PASSWORD")
+
+val productionGate = providers.gradleProperty("productionGate").orNull == "true"
+
+fun configuredEnvironment(): EnvironmentConfiguration {
+    val requestedTasks = gradle.startParameter.taskNames.joinToString(" ").lowercase()
+    val productionTaskRequested = requestedTasks.contains("production")
+    val configuredApiBaseUrl = configuredValue("API_BASE_URL")
+    // Production debug unit tests remain deterministic without a routable API;
+    // CI release and production-gate jobs provide API_BASE_URL explicitly.
+    val apiBaseUrl = configuredApiBaseUrl ?: if (productionTaskRequested) {
+        "https://production.invalid"
+    } else {
+        "https://ssm-stg.wackwack.net"
+    }
+    val sharingTermsUrl = configuredValue("SHARING_TERMS_URL").orEmpty()
+    val sharingPrivacyUrl = configuredValue("SHARING_PRIVACY_URL").orEmpty()
+    val sharingLinkBaseUrl = configuredValue("SHARING_LINK_BASE_URL").orEmpty()
+
+    requirePolicyUrl(sharingTermsUrl, "SHARING_TERMS_URL")
+    requirePolicyUrl(sharingPrivacyUrl, "SHARING_PRIVACY_URL")
+    val sharingLinkHost = requireSharingLinkHost(sharingLinkBaseUrl, "SHARING_LINK_BASE_URL")
+    BuildConfiguration.requireApiUrl(apiBaseUrl)
+    if (productionGate) {
+        require(!configuredApiBaseUrl.isNullOrBlank()) { "productionGate requires API_BASE_URL" }
+        require(!apiBaseUrl.endsWith(".invalid")) { "productionGate requires a real API_BASE_URL" }
+    }
+    return EnvironmentConfiguration(apiBaseUrl, sharingTermsUrl, sharingPrivacyUrl, sharingLinkHost)
+}
+
+val environmentConfiguration = configuredEnvironment()
+val uploadKeystorePath = configuredValue("ANDROID_UPLOAD_KEYSTORE_PATH", "androidUploadKeystorePath")
+val uploadKeyAlias = configuredValue("ANDROID_UPLOAD_KEY_ALIAS", "androidUploadKeyAlias")
+val uploadKeystorePassword = configuredValue("ANDROID_UPLOAD_KEYSTORE_PASSWORD", "androidUploadKeystorePassword")
+val uploadKeyPassword = configuredValue("ANDROID_UPLOAD_KEY_PASSWORD", "androidUploadKeyPassword")
 val uploadSigningConfigured = listOf(
     uploadKeystorePath,
     uploadKeyAlias,
@@ -78,25 +103,18 @@ val uploadSigningConfigured = listOf(
 ).all { !it.isNullOrBlank() }
 if (uploadSigningConfigured) {
     require(rootProject.file(uploadKeystorePath!!).isFile) {
-        "androidUploadKeystorePath must point to an existing keystore"
+        "ANDROID_UPLOAD_KEYSTORE_PATH must point to an existing keystore"
     }
 }
 
-val productionGate = providers.gradleProperty("productionGate").orNull == "true"
 if (productionGate) {
-    require(URI(sharingTermsUrl).host != "example.com" && URI(sharingPrivacyUrl).host != "example.com") {
+    require(URI(environmentConfiguration.sharingTermsUrl).host != "example.com" &&
+        URI(environmentConfiguration.sharingPrivacyUrl).host != "example.com") {
         "productionGate requires real sharing policy URLs"
     }
-    require(listOf(stagingSharingLinkHost, productionSharingLinkHost).none { it.endsWith(".invalid") || it.endsWith(".test") }) {
+    require(!environmentConfiguration.sharingLinkHost.endsWith(".invalid") &&
+        !environmentConfiguration.sharingLinkHost.endsWith(".test")) {
         "productionGate requires real sharing link hostnames"
-    }
-}
-gradle.taskGraph.whenReady {
-    if (allTasks.any { it.name.contains("production", ignoreCase = true) }) {
-        BuildConfiguration.requireProductionUrl(
-            if (productionGate) configuredProductionApiBaseUrl.orEmpty() else productionApiBaseUrl,
-            stagingApiBaseUrl,
-        )
     }
 }
 
@@ -121,19 +139,19 @@ android {
         create("staging") {
             dimension = "environment"
             applicationIdSuffix = ".staging"
-            buildConfigField("String", "API_BASE_URL", "\"$stagingApiBaseUrl\"")
-            buildConfigField("String", "SHARING_TERMS_URL", "\"$sharingTermsUrl\"")
-            buildConfigField("String", "SHARING_PRIVACY_URL", "\"$sharingPrivacyUrl\"")
-            buildConfigField("String", "SHARING_LINK_HOST", "\"$stagingSharingLinkHost\"")
-            manifestPlaceholders["sharingLinkHost"] = stagingSharingLinkHost
+            buildConfigField("String", "API_BASE_URL", "\"${environmentConfiguration.apiBaseUrl}\"")
+            buildConfigField("String", "SHARING_TERMS_URL", "\"${environmentConfiguration.sharingTermsUrl}\"")
+            buildConfigField("String", "SHARING_PRIVACY_URL", "\"${environmentConfiguration.sharingPrivacyUrl}\"")
+            buildConfigField("String", "SHARING_LINK_HOST", "\"${environmentConfiguration.sharingLinkHost}\"")
+            manifestPlaceholders["sharingLinkHost"] = environmentConfiguration.sharingLinkHost
         }
         create("production") {
             dimension = "environment"
-            buildConfigField("String", "API_BASE_URL", "\"${productionApiBaseUrl.orEmpty()}\"")
-            buildConfigField("String", "SHARING_TERMS_URL", "\"$sharingTermsUrl\"")
-            buildConfigField("String", "SHARING_PRIVACY_URL", "\"$sharingPrivacyUrl\"")
-            buildConfigField("String", "SHARING_LINK_HOST", "\"$productionSharingLinkHost\"")
-            manifestPlaceholders["sharingLinkHost"] = productionSharingLinkHost
+            buildConfigField("String", "API_BASE_URL", "\"${environmentConfiguration.apiBaseUrl}\"")
+            buildConfigField("String", "SHARING_TERMS_URL", "\"${environmentConfiguration.sharingTermsUrl}\"")
+            buildConfigField("String", "SHARING_PRIVACY_URL", "\"${environmentConfiguration.sharingPrivacyUrl}\"")
+            buildConfigField("String", "SHARING_LINK_HOST", "\"${environmentConfiguration.sharingLinkHost}\"")
+            manifestPlaceholders["sharingLinkHost"] = environmentConfiguration.sharingLinkHost
         }
     }
 

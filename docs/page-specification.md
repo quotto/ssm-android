@@ -226,15 +226,15 @@ NavigationBar 共有 ─────────> SCR-06 共有 ──開始／�
 
 招待確認・参加時の`WORKSPACE_FULL`は満員として表示する。現行APIが期限切れ・使用済み・無効を共通の`INVITATION_UNAVAILABLE`で返す間は、判別不能な理由を推測せず「この招待は利用できません」と表示する。acceptで同エラーを受けた場合は、応答喪失後に招待が消費済みとなった可能性があるためworkspaceを照会し、MEMBER snapshotを取得できれば参加を完了する。`NOT_FOUND`で未所属を確認できた場合だけJOIN回復情報を破棄し、通信失敗時は維持する。理由別表示はServer API契約で識別可能になった後に行う。
 
-App Linksのhostnameは環境別に、Gradle property `stagingSharingLinkBaseUrl` / `productionSharingLinkBaseUrl` または環境変数 `STAGING_SHARING_LINK_BASE_URL` / `PRODUCTION_SHARING_LINK_BASE_URL` でビルド時に注入する。stagingは`https://ssm-stg.wackwack.net`、productionは`https://ssm.wackwack.net`を使用する。HTTPS originのみを受け付け、stagingとproductionのhostnameは分離する。APIとApp Linksは同じ環境別hostnameを使用できる。manifestは各flavorへ注入されたhostnameの`/invite/*`だけを`autoVerify`対象とし、アプリ側はquery・fragment・userinfo・追加path・不正tokenを拒否する。Android API 31以上の`DomainVerificationManager`でhostnameが`DOMAIN_STATE_VERIFIED`、かつリンク処理が許可されている場合だけ招待tokenを受け取る。実際のverified状態と署名fingerprintの一致はServer #64と配布環境で検証する。stagingの`/.well-known/assetlinks.json`は2026-09-24にHTTP 200、`application/json`、package `com.simplesubscriptionmanager.staging`として配信を確認した。[Android公式（2026-09-22確認）](https://developer.android.com/reference/android/content/pm/verify/domain/DomainVerificationUserState)。
+API、共有ポリシーURL、App Links originは、Gradle property、環境変数または`local.properties`で`API_BASE_URL`、`SHARING_TERMS_URL`、`SHARING_PRIVACY_URL`、`SHARING_LINK_BASE_URL`として設定する。GitHub Actionsでは環境ごとに同じ名前の値を登録し、各ビルドジョブは対象environmentを指定する。stagingは`https://ssm-stg.wackwack.net`、productionは`https://ssm.wackwack.net`を使用する。App LinksはHTTPS originのみを受け付け、stagingとproductionのhostnameは分離する。manifestは各flavorへ注入されたhostnameの`/invite/*`だけを`autoVerify`対象とし、アプリ側はquery・fragment・userinfo・追加path・不正tokenを拒否する。Android API 31以上の`DomainVerificationManager`でhostnameが`DOMAIN_STATE_VERIFIED`、かつリンク処理が許可されている場合だけ招待tokenを受け取る。実際のverified状態と署名fingerprintの一致はServer #64と配布環境で検証する。stagingの`/.well-known/assetlinks.json`は2026-09-24にHTTP 200、`application/json`、package `com.simplesubscriptionmanager.staging`として配信を確認した。[Android公式（2026-09-22確認）](https://developer.android.com/reference/android/content/pm/verify/domain/DomainVerificationUserState)。
 
 #### 8.1.3 共有開始
 
 共有開始確認は、共有できる対象を短く説明し、利用規約とプライバシーポリシーへのリンクを表示する。送信対象、全員が編集可能であること、匿名UID喪失時の回復不能、保持・削除、D1バックアップに最大7日残存し得ることの詳細は、両リンク先で示す。`sharing-consent-v1`への同意チェック後だけ開始できる。同意日時は端末時刻で保存する。
 
-URLの入力名はGradle property `sharingTermsUrl` / `sharingPrivacyUrl`、環境変数 `SHARING_TERMS_URL` / `SHARING_PRIVACY_URL` とする。開発用ビルドでは外部設定からダミーHTTPS URLを渡す。両URL未設定のビルドは失敗し、本番品質ゲートでは開発用ダミーURLを許可しない。
+URLの入力名は`SHARING_TERMS_URL` / `SHARING_PRIVACY_URL`とし、GitHub Actionsのstaging / production Environmentごとに同じ名前で値を登録する。Gradle property、環境変数、`local.properties`でも同じキーを使う。`gradle.properties`には値を置かず、ローカル設定用キーのコメントだけを記載する。開発用ビルドでは外部設定からダミーHTTPS URLを渡す。本番品質ゲートではproduction側の開発用ダミーURLを許可しない。
 
-ローカル検証例: `SHARING_TERMS_URL=https://example.com/ SHARING_PRIVACY_URL=https://example.com/ ./gradlew testDebugUnitTest lintDebug assembleStagingDebug`。公開前に実際のポリシーページURLを設定する。
+ローカル検証では、ビルド対象環境の4設定を`local.properties`またはGradle propertyで指定する。開発用ダミーHTTPS URLを指定できる。公開前に実際のポリシーページURLを設定する。
 
 #### 8.1.4 招待発行結果
 

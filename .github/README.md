@@ -8,16 +8,16 @@
 | --- | --- | --- | --- |
 | `android-pr.yml` | `main` を対象とする同一リポジトリ PR の作成・更新・Ready for review | staging の unit test、lint、release APK 作成、追跡用 metadata/SHA-256 と承認済み Firebase CLI lock 付き成果物保存 | `contents: read`、staging APK と検証情報を14日保存。fork PR にはジョブを実行せず、Secrets は渡さない |
 | `android-staging-distribute.yml` | `android-pr.yml` の成功した `pull_request` run 完了 | 完了済み run の成果物・PR provenance・署名・APK identity を検証し、Firebase App Distribution へ配布 | `actions: read`、`pull-requests: read`、`staging` 環境。配布対象は検証済み成果物のみ |
-| `android-production.yml` | `main` への push、または手動実行 | production の設定検証、unit/lint、Pixel API 31/36 の GMD UI テスト、成功後の署名済み production AAB と mapping/native symbols 作成 | `contents: read`、production 環境、AABとmapping/native symbolsのartifactおよび失敗診断を14日保存。E2E失敗は常時非ブロッキングで警告・診断を残す |
+| `android-production.yml` | `main` への push、または手動実行 | production の unit/lint、Pixel API 31/36 の GMD UI テスト、成功後の署名済み production AAB と mapping/native symbols 作成 | `contents: read`、production 環境、AABとmapping/native symbolsのartifactおよび失敗診断を14日保存。E2E失敗は常時非ブロッキングで警告・診断を残す |
 | `android-play-internal.yml` | `main` 上の `workflow_dispatch` のみ | 明示した品質ゲートrun IDとversionCodeの run・成果物・provenance・SHA-256・AAB実体を検証し、内部テストへ配布 | `actions: read`、`contents: read`、production 環境、配布実績を90日保存、同時実行をキャンセルしない |
 
-production 品質ゲートのAPI 31/36 GMD E2Eは常時非ブロッキングです。失敗時もジョブは警告付きで完了し、失敗診断artifactとrun summaryを保存したうえで、unit/lint、設定検証および署名済みAABの必須ゲートが成功していれば成果物を作成します。Play配布用AAB artifactには従来どおりAAB、metadata、SHA-256だけを保存し、R8 mappingとnative debug symbolsは `production-debug-symbols-<run_id>` artifactへ分けて14日保存します。native debug symbolsのZIPが生成されない場合は、状態ファイルとrun summaryに記録してmappingとAABの保存を続けます。R8の難読化はproductionReleaseだけに適用します。手動配布は品質ゲートのAAB成果物を再ビルドせず、その成果物だけを検証して使用します。全ての外部 Action は完全な commit SHA で固定します。
+production 品質ゲートのAPI 31/36 GMD E2Eは常時非ブロッキングです。失敗時もジョブは警告付きで完了し、失敗診断artifactとrun summaryを保存したうえで、unit/lintと署名済みAABの必須ゲートが成功していれば成果物を作成します。Play配布用AAB artifactには従来どおりAAB、metadata、SHA-256だけを保存し、R8 mappingとnative debug symbolsは `production-debug-symbols-<run_id>` artifactへ分けて14日保存します。native debug symbolsのZIPが生成されない場合は、状態ファイルとrun summaryに記録してmappingとAABの保存を続けます。R8の難読化はproductionReleaseだけに適用します。手動配布は品質ゲートのAAB成果物を再ビルドせず、その成果物だけを検証して使用します。全ての外部 Action は完全な commit SHA で固定します。
 
 同一PRの新しい実行を優先するため `android-pr.yml` だけ `cancel-in-progress: true` とし、成果物の検証・配布を行う `android-staging-distribute.yml`、`android-production.yml`、`android-play-internal.yml` は全て `false` です。
 
 ## Variables と Secrets
 
-値そのものは記載せず、GitHub の `production` Environment またはリポジトリ設定へ登録します。更新責任者は、変更の承認権限を持つリリース管理者です。
+値そのものは記載せず、GitHub の `staging` / `production` Environment またはリポジトリ設定へ登録します。更新責任者は、変更の承認権限を持つリリース管理者です。
 
 ### Variables
 
@@ -25,8 +25,9 @@ production 品質ゲートのAPI 31/36 GMD E2Eは常時非ブロッキングで�
 | --- | --- | --- | --- |
 | `VERSION_MAJOR` | production、PR staging、staging 配布の version name major | `production` / `staging` Environment Variables、PR はリポジトリ Variables | リリース管理者 |
 | `VERSION_MINOR` | production、PR staging、staging 配布の version name minor | `production` / `staging` Environment Variables、PR はリポジトリ Variables | リリース管理者 |
-| `PRODUCTION_API_BASE_URL` | production API の HTTPS ベースURL | `production` Environment Variables | サーバー運用責任者とリリース管理者 |
-| `STAGING_API_BASE_URL` | PR staging および production 品質ゲートの比較対象となる staging API HTTPS ベースURL | `production` Environment Variables と PR 用リポジトリ Variables（または組織 Variables）、ローカルは `local.properties` | サーバー運用責任者とリリース管理者 |
+| `API_BASE_URL` | 対象環境のAPI HTTPSベースURL | `staging` / `production` Environment Variables、PRはリポジトリ Variables、ローカルは `local.properties` | サーバー運用責任者とリリース管理者 |
+| `SHARING_TERMS_URL` / `SHARING_PRIVACY_URL` | 対象環境の利用規約・プライバシーポリシーURL | `staging` / `production` Environment Variables、PRはリポジトリ Variables、ローカルは `local.properties` | サービス運用責任者とリリース管理者 |
+| `SHARING_LINK_BASE_URL` | 対象環境のApp Links HTTPS origin | `staging` / `production` Environment Variables、PRはリポジトリ Variables、ローカルは `local.properties` | サーバー運用責任者とリリース管理者 |
 | `FIREBASE_APP_ID_PRODUCTION` | production Firebase Android App ID の照合値 | `production` Environment Variables | Firebase 管理者とリリース管理者 |
 | `STAGING_GOOGLE_SERVICES_JSON_BASE64` | PR staging flavor のクライアント設定を一時復元する値 | リポジトリ Variables（または組織 Variables）。workflow 実行時だけ一時ファイルへ復元 | Firebase 管理者とリリース管理者 |
 | `FIREBASE_APP_ID_STAGING` | staging Firebase Android App ID | `staging` Environment Variables | Firebase 管理者とリリース管理者 |
@@ -49,8 +50,8 @@ Secrets は必要な step の `env` または Action 入力にだけ渡します
 ## 初期設定
 
 1. GitHub に `production` Environment を作成し、必要な承認者と `main` branch 制限を設定します。
-2. GitHub に `staging` Environment を作成し、配布を許可する `main` branch 制限と必要な承認者を設定します。staging 配布 workflow はこの Environment に紐付きます。
-3. Variables を登録します。API URL は HTTPS、userinfo・query・fragment・末尾 `/` を含めず、production と staging は異なる値にします。`STAGING_API_BASE_URL` を省略した場合は、アプリと production 検証で `https://ssm-stg.wackwack.net` を既定値として使用します。
+2. GitHub に `staging` Environment を作成し、配布を許可する `main` branch 制限と必要な承認者を設定します。staging配布workflowをこのEnvironmentに紐付けます。
+3. `staging` と `production` Environment に `API_BASE_URL`、`SHARING_TERMS_URL`、`SHARING_PRIVACY_URL`、`SHARING_LINK_BASE_URL` を同じ名前で登録します。stagingとproductionにはそれぞれの接続先を設定してください。PRおよびローカルstagingビルドでAPI URLとApp Links originを省略した場合は `https://ssm-stg.wackwack.net` を使用します。App Links URLはHTTPS originとし、stagingとproductionのhostnameを分けます。PR staging ビルドには同名の repository Variables を用意します。
 4. Firebase 管理者が production の Android 設定を Secret として登録します。品質ゲートは package と App ID の対応を検証します。
 5. Android リリース管理者が production と staging の署名用 Secrets を各 Environment へ登録します。実鍵はローカル・リポジトリ・ログへ保存しません。
 6. Play Console で package `com.simplesubscriptionmanager` のアプリと `internal` track を用意し、配布専用サービスアカウントへ必要最小限の権限を付与します。認証 Secret は `PLAY_SERVICE_ACCOUNT_JSON` として登録します。
@@ -60,15 +61,14 @@ Secrets は必要な step の `env` または Action 入力にだけ渡します
 
 CI の production 品質ゲートは workflow 内で次の構成を実行します。
 
-1. Firebase/API/version の設定を検証する。
-2. production unit test と lint、および software rendering の Pixel API 31、API 36 GMD UI テストを別runnerで並列実行する。
-3. unit/lintと設定検証が成功すれば、E2Eの成否にかかわらず署名済み production AAB、metadata、SHA-256 と productionRelease の mapping/native symbols を作成し、それぞれのartifactを14日保存する。native symbolsのZIP生成には `mergeProductionReleaseNativeDebugMetadata` も明示実行する。ZIPが生成されない場合は状態をartifactとrun summaryに残して、AABとmappingの保存を続ける。E2E失敗時は警告、run summary、失敗診断artifactを残す。
+1. production unit test と lint、および software rendering の Pixel API 31、API 36 GMD UI テストを別runnerで並列実行する。
+2. unit/lintが成功すれば、E2Eの成否にかかわらず署名済み production AAB、metadata、SHA-256 と productionRelease の mapping/native symbols を作成し、それぞれのartifactを14日保存する。native symbolsのZIP生成には `mergeProductionReleaseNativeDebugMetadata` も明示実行する。ZIPが生成されない場合は状態をartifactとrun summaryに残して、AABとmappingの保存を続ける。E2E失敗時は警告、run summary、失敗診断artifactを残す。
 
-ローカルでは、設定ファイルを別途配置した上で staging の通常検証を実行します。
+ローカルでは、staging または production の対象環境値を `local.properties` に設定して、片方の flavor を検証します。
 
 ```sh
-./gradlew testDebugUnitTest lintDebug assembleDebug
-ANDROID_SERIAL=<起動済み端末のシリアル> ./gradlew connectedDebugAndroidTest
+./gradlew testStagingDebugUnitTest lintStagingDebug assembleStagingDebug
+ANDROID_SERIAL=<起動済み端末のシリアル> ./gradlew connectedStagingDebugAndroidTest
 ```
 
 設定を持たない環境でのビルド確認には `-PskipGoogleServices` を付けられますが、これは Firebase 接続を検証する CI の代替ではありません。CI と同じ構成の静的検証は次で実行します。
@@ -101,7 +101,7 @@ checksum は公式配布物から取得して PR に記録し、コマンド実�
 
 ### Staging
 
-1. PR の CI 実行には repository/org Variables の `STAGING_API_BASE_URL` と staging Firebase Android 設定値を用意します。ローカルでは `local.properties` の `stagingApiBaseUrl` も使用できます。URL未設定時は `https://ssm-stg.wackwack.net` を使用し、Firebase設定未設定時はジョブを失敗させます。値をログへ出力せず、URL は HTTPS、query/fragment/userinfo なし、末尾 `/` なしであることを確認します。
+1. PR の CI 実行には repository/org Variables の `API_BASE_URL`、`SHARING_TERMS_URL`、`SHARING_PRIVACY_URL`、`SHARING_LINK_BASE_URL` と staging Firebase Android 設定値を用意します。ローカルでは同じキーを`local.properties`へ設定できます。API URLとApp Links origin未設定時はstagingの既定値を使用し、Firebase設定未設定時はジョブを失敗させます。値をログへ出力せず、URL は HTTPS、query/fragment/userinfo なし、末尾 `/` なしであることを確認します。
 2. `android-pr.yml` を `main` 対象の同一リポジトリ PR で実行し、unit test、lint、staging release APK と metadata/SHA-256、承認済みCLI lockの成功を確認します。成果物は14日間だけ保存されます。
 3. PR workflow の成功完了を受けて `android-staging-distribute.yml` が起動します。staging Environment Variables/Secrets を使い、run と PR の provenance、成果物 identity、署名を検証してから、固定lock・checksum 検証済み Firebase CLI で App Distribution の `completed` 配布を行います。
 4. API 接続先と package を確認し、production 用設定を staging 端末へ混在させません。staging build は Play の production/internal track へ配布しません。
@@ -115,8 +115,8 @@ adb -s <起動済み端末のシリアル> install -r app/build/outputs/apk/stag
 ### Production 品質ゲート
 
 1. main へ変更を push します。手動実行する場合も main の ref から起動します。
-2. production Environment の保護承認後、設定検証に続いてunit/lintとAPI 31/36 GMDが並列実行され、すべて完了することを確認します。
-3. API 31/36のE2Eが失敗しても品質ゲートは警告付きで継続します。失敗診断とrun summaryを確認し、unit test、lint、設定検証および署名の失敗とは分けて対応します。
+2. production Environment の保護承認後、unit/lintとAPI 31/36 GMDが並列実行され、すべて完了することを確認します。
+3. API 31/36のE2Eが失敗しても品質ゲートは警告付きで継続します。失敗診断とrun summaryを確認し、unit test、lintおよび署名の失敗とは分けて対応します。
 4. AABとmetadata/SHA-256を含む `production-release-<run_id>`、mappingとnative symbolsを含む `production-debug-symbols-<run_id>` がrunに紐付いて保存されることを確認します。各artifactと失敗診断は14日保存されます。失敗時は診断artifactと最初の失敗stepを確認します。
 
 ### Play 内部テスト手動配布
