@@ -23,11 +23,10 @@ jobs:
     env:
       VERSION_MAJOR: ${{ vars.VERSION_MAJOR }}
       VERSION_MINOR: ${{ vars.VERSION_MINOR }}
-      STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
+      API_BASE_URL: ${{ vars.API_BASE_URL || 'https://ssm-stg.wackwack.net' }}
       SHARING_TERMS_URL: ${{ vars.SHARING_TERMS_URL || 'https://example.com/' }}
       SHARING_PRIVACY_URL: ${{ vars.SHARING_PRIVACY_URL || 'https://example.com/' }}
-      STAGING_SHARING_LINK_BASE_URL: ${{ vars.STAGING_SHARING_LINK_BASE_URL }}
-      PRODUCTION_SHARING_LINK_BASE_URL: ${{ vars.PRODUCTION_SHARING_LINK_BASE_URL }}
+      SHARING_LINK_BASE_URL: ${{ vars.SHARING_LINK_BASE_URL || 'https://ssm-stg.wackwack.net' }}
     steps:
       - name: Check out PR source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

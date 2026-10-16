@@ -37,7 +37,7 @@ assert_contains "$DOC" 'API 31'
 assert_contains "$DOC" 'API 36'
 assert_contains "$DOC" '14日'
 assert_contains "$DOC" '90日'
-assert_contains "$DOC" 'PRODUCTION_API_BASE_URL'
+assert_contains "$DOC" 'API_BASE_URL'
 assert_contains "$DOC" 'FIREBASE_APP_ID_PRODUCTION'
 assert_contains "$DOC" 'PRODUCTION_GOOGLE_SERVICES_JSON_BASE64'
 assert_contains "$DOC" 'PLAY_SERVICE_ACCOUNT_JSON'
@@ -60,7 +60,7 @@ assert_contains "$DOC" 'versionName は `1\.4\.27`、versionCode は `27`'
 assert_contains "$DOC" '0\.1'
 assert_contains "$DOC" 'versionName `0\.1`、versionCode `1`'
 assert_contains "$DOC" 'localVersionCode'
-assert_contains "$DOC" 'STAGING_API_BASE_URL'
+assert_contains "$DOC" 'API_BASE_URL'
 assert_contains "$DOC" 'https://ssm-stg\.wackwack\.net'
 assert_contains "$DOC" 'STAGING_GOOGLE_SERVICES_JSON_BASE64'
 assert_contains "$DOC" 'FIREBASE_APP_ID_STAGING'
@@ -68,7 +68,7 @@ assert_contains "$DOC" 'FIREBASE_TESTER_GROUPS_STAGING'
 assert_contains "$DOC" 'FIREBASE_SERVICE_ACCOUNT_JSON'
 assert_contains "$DOC" 'ANDROID_UPLOAD_KEYSTORE_BASE64'
 assert_contains "$DOC" 'local\.properties'
-assert_contains "$DOC" 'stagingApiBaseUrl'
+assert_contains "$DOC" 'API_BASE_URL'
 assert_contains "$DOC" 'staging flavor'
 assert_contains "$DOC" 'staging API'
 assert_contains "$DOC" 'staging Firebase Android 設定'
@@ -139,7 +139,7 @@ pr_events = events(pr)
 staging_events = events(staging)
 assert pr["permissions"] == {"contents": "read"}
 assert "pull_request" in pr_events
-assert pr["jobs"]["quality-and-staging-apk"]["env"]["STAGING_API_BASE_URL"]
+assert pr["jobs"]["quality-and-staging-apk"]["env"]["API_BASE_URL"]
 assert pr["concurrency"]["cancel-in-progress"] is True
 assert staging["permissions"] == {"actions": "read", "pull-requests": "read"}
 assert "workflow_run" in staging_events
@@ -155,7 +155,7 @@ assert production["jobs"]["production-quality-gate"]["environment"]["name"] == "
 assert set(production["jobs"]["production-release"]["needs"]) == {"production-quality-gate", "production-ui-tests"}
 ui_job = production["jobs"]["production-ui-tests"]
 assert ui_job["continue-on-error"] is True
-for required_job in ("validate-production-environment", "production-quality-gate", "production-release"):
+for required_job in ("production-quality-gate", "production-release"):
     assert "continue-on-error" not in production["jobs"][required_job]
 play_inputs = play_events["workflow_dispatch"]["inputs"]
 assert play_inputs["quality_gate_run_id"]["required"] is True
