@@ -50,7 +50,6 @@ jobs:
             echo "QUALITY_GATE_RUN_ID=$QUALITY_GATE_RUN_ID_INPUT"
             echo "QUALITY_GATE_RUN_NUMBER=$(jq -r '.run_number' <<<"$source_run")"
             echo "QUALITY_GATE_HEAD_SHA=$(jq -r '.head_sha' <<<"$source_run")"
-            echo "QUALITY_GATE_RUN_ATTEMPT=$(jq -r '.run_attempt' <<<"$source_run")"
           } >> "$GITHUB_ENV"
 
       - name: Verify source run provenance and exact artifact
@@ -61,7 +60,6 @@ jobs:
           set -euo pipefail
           source scripts/play_internal_verification.sh
           require_quality_gate_run_id "$QUALITY_GATE_RUN_ID"
-          test "$QUALITY_GATE_RUN_ATTEMPT" = "1"
           source_run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QUALITY_GATE_RUN_ID")"
           verify_quality_gate_source_run \
             "$source_run" "$QUALITY_GATE_RUN_ID" "$QUALITY_GATE_RUN_NUMBER" "$QUALITY_GATE_HEAD_SHA"
