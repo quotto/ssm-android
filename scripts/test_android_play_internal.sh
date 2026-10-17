@@ -53,7 +53,7 @@ assert_contains "$WORKFLOW" 'production-release-'
 assert_contains "$VERIFICATION" 'production-release.metadata.json'
 assert_contains "$VERIFICATION" 'sha256sum'
 assert_contains "$VERIFICATION" 'unzip -tq'
-assert_contains "$WORKFLOW" 'run_attempt'
+assert_not_contains "$WORKFLOW" 'run_attempt'
 assert_contains "$WORKFLOW" 'expected_version_code'
 assert_not_contains "$WORKFLOW" 'prior_runs'
 assert_contains "$WORKFLOW" 'actions/artifacts\?per_page=100'
@@ -122,11 +122,8 @@ if verify_quality_gate_source_run \
   echo 'verify_quality_gate_source_run unexpectedly accepted a failed run' >&2
   exit 1
 fi
-if verify_quality_gate_source_run \
-  "$(jq '.run_attempt = 2' "$fixture_dir/run.json")" 101 101 "$(printf 'b%.0s' {1..40})"; then
-  echo 'verify_quality_gate_source_run unexpectedly accepted a rerun attempt' >&2
-  exit 1
-fi
+verify_quality_gate_source_run \
+  "$(jq '.run_attempt = 2' "$fixture_dir/run.json")" 101 101 "$(printf 'b%.0s' {1..40})"
 if verify_quality_gate_source_run \
   "$(jq '.path = ".github/workflows/other.yml"' "$fixture_dir/run.json")" 101 101 "$(printf 'b%.0s' {1..40})"; then
   echo 'verify_quality_gate_source_run unexpectedly accepted a different workflow path' >&2

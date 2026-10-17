@@ -38,8 +38,7 @@ verify_quality_gate_source_run() {
          and .conclusion == "success"
          and (.id | tostring) == $expected_run_id
          and .head_sha == $expected_head_sha
-         and (.run_number | tostring) == $expected_run_number
-         and (.run_attempt | tostring) == "1"' <<<"$source_run" > /dev/null
+         and (.run_number | tostring) == $expected_run_number' <<<"$source_run" > /dev/null
 }
 
 select_exact_quality_gate_artifact() {
