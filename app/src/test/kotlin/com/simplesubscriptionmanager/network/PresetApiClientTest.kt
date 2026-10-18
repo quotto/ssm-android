@@ -151,17 +151,17 @@ class PresetApiClientTest {
     @Test
     fun `preset prices normalize USD dollars to cents and reject invalid currency precision`() {
         val jpyAtLimit = """{"version":1,"presets":[{"serviceId":"svc","serviceName":"x","planId":"p","planName":"","category":"c","monthlyPrice":100000000,"annualPrice":null,"currency":"JPY"}]}"""
-        val usdAtLimit = """{"version":1,"presets":[{"serviceId":"svc","serviceName":"x","planId":"p","planName":"","category":"c","monthlyPrice":100000000.00,"annualPrice":null,"currency":"USD"}]}"""
+        val usdAtLimit = """{"version":1,"presets":[{"serviceId":"svc","serviceName":"x","planId":"p","planName":"","category":"c","monthlyPrice":1000000.00,"annualPrice":null,"currency":"USD"}]}"""
         val usdWithTwoDecimals = """{"version":1,"presets":[{"serviceId":"svc","serviceName":"x","planId":"p","planName":"","category":"c","monthlyPrice":12.34,"annualPrice":12.3,"currency":"USD"}]}"""
         val usdWithoutDecimals = """{"version":1,"presets":[{"serviceId":"svc","serviceName":"x","planId":"p","planName":"","category":"c","monthlyPrice":12,"annualPrice":null,"currency":"USD"}]}"""
         val jpyAboveLimit = """{"version":1,"presets":[{"serviceId":"svc","serviceName":"x","planId":"p","planName":"","category":"c","monthlyPrice":100000001,"annualPrice":null,"currency":"JPY"}]}"""
-        val usdAboveLimit = """{"version":1,"presets":[{"serviceId":"svc","serviceName":"x","planId":"p","planName":"","category":"c","monthlyPrice":100000000.01,"annualPrice":null,"currency":"USD"}]}"""
+        val usdAboveLimit = """{"version":1,"presets":[{"serviceId":"svc","serviceName":"x","planId":"p","planName":"","category":"c","monthlyPrice":1000000.01,"annualPrice":null,"currency":"USD"}]}"""
         val decimalJpy = """{"version":1,"presets":[{"serviceId":"svc","serviceName":"x","planId":"p","planName":"","category":"c","monthlyPrice":12.34,"annualPrice":null,"currency":"JPY"}]}"""
         val usdWithThreeDecimals = """{"version":1,"presets":[{"serviceId":"svc","serviceName":"x","planId":"p","planName":"","category":"c","monthlyPrice":12.345,"annualPrice":null,"currency":"USD"}]}"""
         val usdWithExponent = """{"version":1,"presets":[{"serviceId":"svc","serviceName":"x","planId":"p","planName":"","category":"c","monthlyPrice":1e1,"annualPrice":null,"currency":"USD"}]}"""
 
         assertEquals(100_000_000L, PresetJsonParser.parsePresets(jpyAtLimit).presets.single().monthlyPrice)
-        assertEquals(10_000_000_000L, PresetJsonParser.parsePresets(usdAtLimit).presets.single().monthlyPrice)
+        assertEquals(100_000_000L, PresetJsonParser.parsePresets(usdAtLimit).presets.single().monthlyPrice)
         PresetJsonParser.parsePresets(usdWithTwoDecimals).presets.single().also { preset ->
             assertEquals(1_234L, preset.monthlyPrice)
             assertEquals(1_230L, preset.annualPrice)

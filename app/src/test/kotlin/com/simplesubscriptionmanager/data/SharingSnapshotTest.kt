@@ -78,7 +78,8 @@ class SharingSnapshotTest {
 
         assertTrue(SharingSnapshotValidator.validate(snapshot).isSuccess)
         assertTrue(snapshot.canonicalJson().contains("\"amount\":1234,\"currency\":\"USD\""))
-        assertTrue(SharingSnapshotValidator.validate(snapshot.copy(subscriptions = listOf(subscription.copy(amount = 10_000_000_001)))).isFailure)
+        assertTrue(SharingSnapshotValidator.validate(snapshot.copy(subscriptions = listOf(subscription.copy(amount = 100_000_000)))).isSuccess)
+        assertTrue(SharingSnapshotValidator.validate(snapshot.copy(subscriptions = listOf(subscription.copy(amount = 100_000_001)))).isFailure)
     }
 
     @Test
