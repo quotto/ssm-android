@@ -276,13 +276,13 @@ class MainActivityTest {
     @Test
     fun `summary displays capped total and cards display monthly pricing`() {
         runBlocking { PreferencesRepository(ApplicationProvider.getApplicationContext<Context>()).setExchangeRate(Long.MAX_VALUE) }
-        insert(Subscription("最大額", BillingCycle.MONTHLY, 10_000_000_000, Currency.USD, id = "550e8400-e29b-41d4-a716-446655440006"))
+        insert(Subscription("最大額", BillingCycle.MONTHLY, 100_000_000, Currency.USD, id = "550e8400-e29b-41d4-a716-446655440006"))
         insert(Subscription("年額サービス", BillingCycle.ANNUAL, 1_000, Currency.JPY, id = "550e8400-e29b-41d4-a716-446655440007"))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tab_summary").performClick()
         composeRule.onNodeWithContentDescription("月額合計、1000000000000+").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_list").performClick()
-        composeRule.onNodeWithText("922,337,203,685,477,580,700,000,000円/月").assertIsDisplayed()
+        composeRule.onNodeWithText("9,223,372,036,854,775,807,000,000円/月").assertIsDisplayed()
         composeRule.onNodeWithText("1,000円/年").assertIsDisplayed()
     }
 
@@ -492,6 +492,22 @@ class MainActivityTest {
         composeRule.onNodeWithTag("amount").assertTextContains("12.34")
         composeRule.onNodeWithTag("amount_error").assertIsDisplayed()
         composeRule.onNodeWithTag("save_subscription").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `USD input accepts the server limit and rejects one cent above it`() {
+        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+        composeRule.onNodeWithTag("service_name").performTextInput("上限のドル登録")
+        composeRule.onNodeWithTag("currency_usd").performClick()
+        composeRule.onNodeWithTag("amount").performTextInput("1000000.01")
+
+        composeRule.onNodeWithTag("amount_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("save_subscription").assertIsNotEnabled()
+
+        composeRule.onNodeWithTag("amount").performTextClearance()
+        composeRule.onNodeWithTag("amount").performTextInput("1000000.00")
+        composeRule.onNodeWithTag("save_subscription").assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("list_heading").assertIsDisplayed()
     }
 
     @Test

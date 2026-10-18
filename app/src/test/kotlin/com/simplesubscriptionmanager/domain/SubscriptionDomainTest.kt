@@ -66,11 +66,13 @@ class SubscriptionDomainTest {
     }
 
     @Test
-    fun `USD amount is capped at one hundred million dollars in cents`() {
-        assertEquals(MAX_USD_SUBSCRIPTION_AMOUNT_CENTS, validateAmount("100000000.00", Currency.USD).getOrThrow())
-        assertTrue(validateAmount("100000000.01", Currency.USD).isFailure)
+    fun `USD amount is capped at one million dollars in cents`() {
+        assertEquals(MAX_USD_SUBSCRIPTION_AMOUNT_CENTS, validateAmount("1000000.00", Currency.USD).getOrThrow())
+        assertTrue(validateAmount("1000000.01", Currency.USD).isFailure)
+        assertEquals("米ドルの金額は1,000,000.00以下で入力してください", validateAmount("1000000.01", Currency.USD).exceptionOrNull()?.message)
         assertTrue(validateSubscription(Subscription("上限", BillingCycle.MONTHLY, MAX_USD_SUBSCRIPTION_AMOUNT_CENTS, Currency.USD)).isSuccess)
         assertTrue(validateSubscription(Subscription("上限超過", BillingCycle.MONTHLY, MAX_USD_SUBSCRIPTION_AMOUNT_CENTS + 1, Currency.USD)).isFailure)
+        assertTrue(runCatching { formatAmountForInput(MAX_USD_SUBSCRIPTION_AMOUNT_CENTS + 1, Currency.USD) }.isFailure)
     }
 
     @Test
@@ -205,7 +207,7 @@ class SubscriptionDomainTest {
             Subscription("一件目", BillingCycle.ANNUAL, amount, Currency.USD),
             Subscription("二件目", BillingCycle.ANNUAL, amount, Currency.USD),
         )
-        val rate = Long.MAX_VALUE / MAX_SUBSCRIPTION_AMOUNT
+        val rate = Long.MAX_VALUE / (amount / 100)
         assertTrue(annualAmountYenResult(subscriptions.first(), rate).isSuccess)
         assertTrue(totalAnnualYenResult(subscriptions, rate).isFailure)
     }
@@ -234,7 +236,7 @@ class SubscriptionDomainTest {
     @Test
     fun `individual USD calculation keeps arbitrary precision at maximum rate`() {
         val subscription = Subscription("最大換算", BillingCycle.MONTHLY, MAX_USD_SUBSCRIPTION_AMOUNT_CENTS, Currency.USD)
-        val expected = BigInteger.valueOf(MAX_SUBSCRIPTION_AMOUNT).multiply(BigInteger.valueOf(Long.MAX_VALUE))
+        val expected = BigInteger.valueOf(MAX_USD_SUBSCRIPTION_AMOUNT_CENTS / 100).multiply(BigInteger.valueOf(Long.MAX_VALUE))
         assertEquals(expected, monthlyAmountYenExact(subscription, Long.MAX_VALUE).getOrThrow())
         assertEquals(expected.multiply(BigInteger.valueOf(12)), annualAmountYenExact(subscription, Long.MAX_VALUE).getOrThrow())
     }

@@ -9,7 +9,7 @@ enum class Status { ACTIVE, INACTIVE }
 
 private const val MAX_NAME_CODE_POINTS = 100
 const val MAX_SUBSCRIPTION_AMOUNT = 100_000_000L
-const val MAX_USD_SUBSCRIPTION_AMOUNT_CENTS = 10_000_000_000L
+const val MAX_USD_SUBSCRIPTION_AMOUNT_CENTS = 100_000_000L
 const val SUMMARY_TOTAL_CAP_YEN = 1_000_000_000_000L
 
 data class TotalYen(val amount: Long, val isCapped: Boolean = false)
@@ -102,7 +102,7 @@ fun validateStoredAmount(amount: Long, currency: Currency): Result<Long> {
         val message = if (currency == Currency.JPY) {
             "金額は100,000,000以下で入力してください"
         } else {
-            "米ドルの金額は100,000,000.00以下で入力してください"
+            "米ドルの金額は1,000,000.00以下で入力してください"
         }
         return Result.failure(IllegalArgumentException(message))
     }

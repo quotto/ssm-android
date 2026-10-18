@@ -168,10 +168,11 @@ class SummaryBreakdownTest {
     @Test
     fun `invalid exchange rate and item calculation failure fail the whole summary`() {
         val valid = subscription("valid", "Valid", 100)
-        val invalid = subscription("invalid", "Invalid", MAX_SUBSCRIPTION_AMOUNT, currency = Currency.USD)
+        val largeUsd = subscription("large", "Large", MAX_SUBSCRIPTION_AMOUNT, currency = Currency.USD)
 
         assertTrue(summarizeCategories(listOf(valid), 0, SummaryPeriod.MONTHLY).isFailure)
-        assertTrue(summarizeCategories(listOf(valid, invalid), Long.MAX_VALUE, SummaryPeriod.MONTHLY).isSuccess)
+        assertTrue(summarizeCategories(listOf(valid, largeUsd), Long.MAX_VALUE, SummaryPeriod.MONTHLY).isSuccess)
+        assertTrue(summarizeCategories(listOf(valid, largeUsd.copy(amount = MAX_SUBSCRIPTION_AMOUNT + 1)), 160, SummaryPeriod.MONTHLY).isFailure)
         assertFalse(summarizeCategories(listOf(valid.copy(amount = -1)), 160, SummaryPeriod.MONTHLY).isSuccess)
     }
 }
