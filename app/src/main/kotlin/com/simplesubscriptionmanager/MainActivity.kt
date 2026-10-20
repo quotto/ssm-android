@@ -98,6 +98,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
@@ -406,16 +407,18 @@ fun SubscriptionManagerApp(
                                 }
                             },
                             icon = {
-                                Icon(
-                                    imageVector = when (route) {
-                                        Destinations.LIST -> Icons.AutoMirrored.Filled.List
-                                        Destinations.SUMMARY -> Icons.Default.Home
-                                        Destinations.CATEGORY -> Icons.Default.Star
-                                        Destinations.SHARING -> Icons.Default.Share
-                                        else -> Icons.Default.Settings
-                                    },
-                                    contentDescription = null,
-                                )
+                                when (route) {
+                                    Destinations.SUMMARY -> Icon(painterResource(R.drawable.ic_tab_summary), contentDescription = null)
+                                    Destinations.CATEGORY -> Icon(painterResource(R.drawable.ic_tab_category), contentDescription = null)
+                                    else -> Icon(
+                                        imageVector = when (route) {
+                                            Destinations.LIST -> Icons.AutoMirrored.Filled.List
+                                            Destinations.SHARING -> Icons.Default.Share
+                                            else -> Icons.Default.Settings
+                                        },
+                                        contentDescription = null,
+                                    )
+                                }
                             },
                             label = { Text(stringResource(labelRes)) },
                         )

@@ -233,7 +233,12 @@ private fun MemberSharingContent(state: MainViewModel.SharingUiState, onLeave: s
         onEdit = {},
         onRemove = {},
     )
-    TextButton(onClick = { confirming = true }, enabled = !state.busy && state.mutationBlockedReason == null, modifier = Modifier.testTag("sharing_leave")) {
+    TextButton(
+        onClick = { confirming = true },
+        enabled = !state.busy && state.mutationBlockedReason == null,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.testTag("sharing_leave"),
+    ) {
         Text(stringResource(R.string.sharing_leave))
     }
     state.error?.let { LifecycleError(it) }
