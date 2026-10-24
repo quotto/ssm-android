@@ -97,6 +97,42 @@ test "$("$tmp_dir/cli/node_modules/.bin/firebase" --version)" = "$FIREBASE_CLI_V
 checksum は公式配布物から取得して PR に記録し、コマンド実行時に secret を環境変数へ渡しません。検証失敗時は更新を取り込まず、成功時だけ品質ゲートの設定検証を再実行します。
 承認済みの lock は `.github/firebase-cli/package-lock.json` として管理し、更新時は同ディレクトリの `package.json` と lock を `--save-exact` で更新したうえで、PR 成果物へ含める lock/package の SHA-256 と workflow の期待値を同じ PR で変更します。構成テストと staging 配布の dry-run 相当検証が成功するまで更新を承認しません。
 
+## テストカバレッジ
+
+CIでは `-Pcoverage=true` を指定し、debugのunitテストとandroidTestをJaCoCoで計測します。採用済みAGPのレポート生成機能を使用し、HTML（`index.html`）とXML（`report.xml`）をGitHub ActionsのArtifactsへ14日間保存します。
+
+| パイプライン | 計測対象 | Artifact名 |
+| --- | --- | --- |
+| Android PR | stagingDebug unit | `staging-unit-coverage-<run_id>` |
+| production品質ゲート | productionDebug unit | `production-unit-coverage-<run_id>` |
+| production UI API 31 / 36 | 各APIのproductionDebug androidTest | `production-androidTest-coverage-api-<api>-<run_id>` |
+
+レポートは `app/build/reports/coverage/` に生成されます。Artifactには計測の元データ（unitの `.exec`、androidTestの `.ec`）も含めます。テスト失敗時も回収できたデータからレポート生成を試みますが、その場合の値は完了した試験分の部分的な計測です。データ未回収・レポート生成失敗時は警告とステップの失敗結果を確認してください。未計測を0%とは扱いません。カバレッジの生成・アップロードは非ブロッキングで、カバレッジ率の閾値は設けません。
+
+レポート生成時は既存のテストタスクを `-x` で除外し、再実行を避けます。API別ジョブではAPI 31 / 36の両GMDテストタスクを除外して、そのジョブが回収したデータのみを使用します。通常のローカルビルドとreleaseでは計測を有効にしません。unitのレポート生成までローカルで確認する場合は次を実行します。
+
+```sh
+./gradlew -Pcoverage=true createStagingDebugUnitTestCoverageReport
+```
+
+GMDのandroidTestレポートは、`-Pcoverage=true` 付きの端末試験後に `createManagedDeviceProductionDebugAndroidTestCoverageReport -x pixelApi31ProductionDebugAndroidTest -x pixelApi36ProductionDebugAndroidTest -Pcoverage=true` で生成できます。接続済み端末の試験は、`createProductionDebugAndroidTestCoverageReport -x connectedProductionDebugAndroidTest -Pcoverage=true` を使用します。端末の準備と環境設定は通常の端末試験と同じです。
+
+## 共有開始画面の実環境ポリシーリンクE2E（#84）
+
+`SharingPolicyLinkE2ETest` は、共有開始画面の「利用規約」「プライバシーポリシー」を押し、`BuildConfig` に注入されたURLがリダイレクトせずHTTP 200のHTMLを返すこと、HTTP応答本文に各ページの見出し・本文の一節があること、同じURLの `ACTION_VIEW` と、外部ブラウザーに文書タイトル・設定URLが表示されることを確認します。ブラウザーから共有開始画面へ戻れることも検証します。共有開始や匿名認証、登録データの作成・削除は行いません。対応要件は SHR-START-003、SHR-CLIENT-004、SHR-CLIENT-007 です。
+
+実行前に、対象環境の実URLを `SHARING_TERMS_URL` / `SHARING_PRIVACY_URL` に設定します。対象は未保存データのない試験用エミュレーターとし、ネット接続と、HTTPSリンクを処理する既定Chromeの初期設定が完了していることを確認してください。通信失敗、HTTPエラーやリダイレクト、HTTP応答に想定する見出し・本文がない場合、ブラウザーに文書タイトル・設定URLが表示されない場合、ブラウザー未設定の場合は試験を失敗とします。
+
+```sh
+adb devices -l
+adb -s <serial> shell getprop sys.boot_completed
+ANDROID_SERIAL=<serial> ./gradlew connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.simplesubscriptionmanager.SharingPolicyLinkE2ETest \
+  -Pandroid.testInstrumentationRunnerArguments.runSharingPolicyE2E=true
+```
+
+共通タスクは同じ注入設定で staging / production の両flavorを実行します。環境別に検証する場合は各環境の設定で `connectedStagingDebugAndroidTest` または `connectedProductionDebugAndroidTest` を指定します。Firebase設定を持たないローカル端末でも、このテストに限っては `-PskipGoogleServices` で実行できます。通常の端末試験では実配信ページに依存しないよう、明示引数 `runSharingPolicyE2E=true` がない場合はこの2件をスキップします。#84の受入記録には、実行環境、flavor、対象URL、端末API、2件の実行結果を残してください。
+
 ## Staging / production / Play の runbook
 
 ### Staging

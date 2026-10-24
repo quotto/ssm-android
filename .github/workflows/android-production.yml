@@ -77,7 +77,25 @@ jobs:
             app/src/production/google-services.json > /dev/null
 
       - name: Run production unit tests and lint
-        run: ./gradlew testProductionDebugUnitTest lintProductionDebug --no-daemon --stacktrace -PproductionGate=true
+        id: unit-tests
+        run: ./gradlew testProductionDebugUnitTest lintProductionDebug --no-daemon --stacktrace -PproductionGate=true -Pcoverage=true
+
+      - name: Generate production unit test coverage
+        if: ${{ !cancelled() && (steps.unit-tests.outcome == 'success' || steps.unit-tests.outcome == 'failure') }}
+        continue-on-error: true
+        run: ./gradlew createProductionDebugUnitTestCoverageReport -x testProductionDebugUnitTest --no-daemon --stacktrace -PproductionGate=true -Pcoverage=true
+
+      - name: Upload production unit test coverage for 14 days
+        continue-on-error: true
+        if: ${{ !cancelled() && (steps.unit-tests.outcome == 'success' || steps.unit-tests.outcome == 'failure') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: production-unit-coverage-${{ github.run_id }}
+          path: |
+            app/build/reports/coverage/
+            app/build/outputs/unit_test_code_coverage/
+          if-no-files-found: warn
+          retention-days: 14
 
   production-ui-tests:
     continue-on-error: true
@@ -173,7 +191,26 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -accel-check
 
       - name: Run Pixel API ${{ matrix.api-level }} GMD with software rendering
-        run: ./gradlew ${{ matrix.gradle-task }} --info --no-daemon --stacktrace -PproductionGate=true -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+        id: device-tests
+        run: ./gradlew ${{ matrix.gradle-task }} --info --no-daemon --stacktrace -PproductionGate=true -Pcoverage=true -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+
+      - name: Generate API ${{ matrix.api-level }} androidTest coverage
+        if: ${{ !cancelled() && (steps.device-tests.outcome == 'success' || steps.device-tests.outcome == 'failure') }}
+        continue-on-error: true
+        # 両GMDタスクを除外し、このジョブが回収した計測データだけから生成する。
+        run: ./gradlew createManagedDeviceProductionDebugAndroidTestCoverageReport -x pixelApi31ProductionDebugAndroidTest -x pixelApi36ProductionDebugAndroidTest --no-daemon --stacktrace -PproductionGate=true -Pcoverage=true
+
+      - name: Upload API ${{ matrix.api-level }} androidTest coverage for 14 days
+        continue-on-error: true
+        if: ${{ !cancelled() && (steps.device-tests.outcome == 'success' || steps.device-tests.outcome == 'failure') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: production-androidTest-coverage-api-${{ matrix.api-level }}-${{ github.run_id }}
+          path: |
+            app/build/reports/coverage/
+            app/build/outputs/managed_device_code_coverage/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload failed device diagnostics for 14 days
         if: failure()

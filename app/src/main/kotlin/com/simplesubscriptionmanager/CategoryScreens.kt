@@ -265,7 +265,7 @@ private fun CategoryManagementRow(category: Category, onEdit: () -> Unit, onDele
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(Modifier.size(28.dp).background(parseCategoryColor(category.color) ?: Color.Transparent, MaterialTheme.shapes.small).border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small))
+            Box(Modifier.size(12.dp).background(parseCategoryColor(category.color) ?: Color.Transparent, CircleShape))
             Text(category.name, modifier = Modifier.weight(1f))
             IconButton(onClick = onEdit, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("category_edit_${category.id}")) {
                 Icon(Icons.Default.Edit, contentDescription = "${category.name}を編集")

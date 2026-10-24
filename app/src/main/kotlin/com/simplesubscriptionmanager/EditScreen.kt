@@ -565,11 +565,12 @@ internal fun EditScreen(
                     }
                     else -> Unit
                 }
+                EditorLabel(stringResource(R.string.status), Modifier.padding(top = 12.dp))
                 Surface(
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
                         Modifier.fillMaxWidth()
@@ -581,14 +582,12 @@ internal fun EditScreen(
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(stringResource(R.string.status), style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                stringResource(if (status == Status.ACTIVE.name) R.string.editor_status_active else R.string.editor_status_inactive),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (status == Status.ACTIVE.name) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            stringResource(if (status == Status.ACTIVE.name) R.string.editor_status_active else R.string.editor_status_inactive),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (status == Status.ACTIVE.name) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Switch(checked = status == Status.ACTIVE.name, onCheckedChange = null, enabled = !saving)
                     }
                 }
