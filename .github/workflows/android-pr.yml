@@ -55,7 +55,25 @@ jobs:
           test -s app/src/staging/google-services.json
 
       - name: Run unit tests, lint, and unsigned staging release build
-        run: ./gradlew testStagingDebugUnitTest lintStagingDebug assembleStagingRelease --no-daemon --stacktrace
+        id: unit-tests
+        run: ./gradlew testStagingDebugUnitTest lintStagingDebug assembleStagingRelease -Pcoverage=true --no-daemon --stacktrace
+
+      - name: Generate staging unit test coverage
+        if: ${{ !cancelled() && (steps.unit-tests.outcome == 'success' || steps.unit-tests.outcome == 'failure') }}
+        continue-on-error: true
+        run: ./gradlew createStagingDebugUnitTestCoverageReport -x testStagingDebugUnitTest -Pcoverage=true --no-daemon --stacktrace
+
+      - name: Upload staging unit test coverage for 14 days
+        continue-on-error: true
+        if: ${{ !cancelled() && (steps.unit-tests.outcome == 'success' || steps.unit-tests.outcome == 'failure') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: staging-unit-coverage-${{ github.run_id }}
+          path: |
+            app/build/reports/coverage/
+            app/build/outputs/unit_test_code_coverage/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Prepare traceable staging artifact
         env:

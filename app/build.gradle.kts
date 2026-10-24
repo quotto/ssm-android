@@ -167,6 +167,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            val coverageEnabled = providers.gradleProperty("coverage").orNull == "true"
+            enableUnitTestCoverage = coverageEnabled
+            enableAndroidTestCoverage = coverageEnabled
+        }
         release {
             isMinifyEnabled = false
             ndk {
