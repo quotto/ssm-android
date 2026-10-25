@@ -302,6 +302,7 @@ Activityは受領URIのscheme、host、path形式、token形式を検証する�
 - App Links hostも環境別設定から注入し、stagingとproductionで異なるHTTPSホストを必須とする。各環境ではAPI base URLと同じhostnameを使用できる。
 - ZXing CoreをQR生成に限定して追加する。カメラ権限、QR読取、履歴保存は追加しない。
 - 現段階では外部注入されたダミーHTTPS URLでもビルド可能とし、そのページへ通常どおり遷移する。
+- AR-SET-006のライセンス情報はAboutLibraries Android Gradle plugin `15.3.0`でビルド時に収集し、生成された`res/raw/aboutlibraries`をSCR-07で読み込む。表示のための実行時ライブラリは追加しない。生成物はdebug / releaseの双方で監査し、依存関係を更新するときは名称・ライセンス・本文の欠落を確認する。内容は端末内で表示し、ネットワーク要求やユーザーデータへのアクセスを行わない。Google OSS Licenses pluginはdebugで実一覧を生成せず、POM由来の本文も提供しないため採用しない。2026-10-25に[AboutLibraries公式資料](https://github.com/mikepenz/AboutLibraries)と[Google公式資料](https://developers.google.com/android/guides/opensource)を確認した。
 
 ### 7.11 要件トレーサビリティ
 
@@ -313,4 +314,5 @@ Activityは受領URIのscheme、host、path形式、token形式を検証する�
 | 7.7 | SHR-LIMIT-*、SHR-JOIN-004〜005、SHR-LEAVE-008〜009、SHR-NFR-013 |
 | 7.8 | SHR-NFR-001〜013、SHR-SYNC-006〜010、SHR-DELETE-008 |
 | 7.9〜7.10 | SHR-INV-009〜010、SHR-NFR-004〜006、SHR-CLIENT-003〜004、007、010 |
+| 7.10・[画面定義書 SCR-07](./page-specification.md#scr-07-オープンソースライセンス) | AR-SET-006、SHR-CLIENT-017、SHR-CLIENT-019 |
 | [画面定義書 8.2](./page-specification.md#82-共有画面のアクセシビリティと検証) | SHR-NFR-012〜013、SHR-POLICY-001、SHR-CLIENT-005〜010 |

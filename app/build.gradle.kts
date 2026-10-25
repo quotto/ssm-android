@@ -5,6 +5,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
+    id("com.mikepenz.aboutlibraries.plugin.android")
 }
 
 // Local JVM tests do not need Firebase resources. Release workflows provide the

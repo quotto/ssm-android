@@ -18,6 +18,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +54,7 @@ internal fun SettingsScreen(
     initialRate: Long,
     onSave: suspend (Long) -> Result<Unit>,
     onSaveSuccess: () -> Unit,
+    onOpenLicenses: () -> Unit,
 ) {
     var value by rememberSaveable { mutableStateOf(initialRate.toString()) }
     var rateError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -185,6 +187,9 @@ internal fun SettingsScreen(
                 }
                 HorizontalDivider(modifier = Modifier.testTag("settings_divider"))
                 PolicyLinks(openPolicy = ::openPolicy)
+                TextButton(onClick = onOpenLicenses, modifier = Modifier.testTag("open_source_licenses_link")) {
+                    Text(stringResource(R.string.open_source_licenses))
+                }
                 if (policyError) Text(stringResource(R.string.external_link_error), color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag("settings_policy_error").semantics { liveRegion = LiveRegionMode.Polite })
             }
@@ -194,7 +199,7 @@ internal fun SettingsScreen(
 
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-internal fun SettingsLoadingScreen() {
+internal fun SettingsLoadingScreen(onOpenLicenses: () -> Unit) {
     var policyError by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     fun openPolicy(url: String) {
@@ -216,6 +221,9 @@ internal fun SettingsLoadingScreen() {
             CircularProgressIndicator(modifier = Modifier.size(24.dp))
             Text(stringResource(R.string.settings_loading), modifier = Modifier.testTag("settings_loading"))
             PolicyLinks(openPolicy = ::openPolicy)
+            TextButton(onClick = onOpenLicenses, modifier = Modifier.testTag("open_source_licenses_link")) {
+                Text(stringResource(R.string.open_source_licenses))
+            }
             if (policyError) Text(stringResource(R.string.external_link_error), color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.testTag("settings_policy_error").semantics { liveRegion = LiveRegionMode.Polite })
         }

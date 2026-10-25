@@ -267,6 +267,7 @@ private object Destinations {
     const val EDIT_WITH_ID = "edit/{id}"
     const val PRESET_SEARCH = "preset_search"
     const val SETTINGS = "settings"
+    const val OPEN_SOURCE_LICENSES = "open_source_licenses"
     const val SHARING = "sharing"
     const val CATEGORY = "category"
     const val CATEGORY_NEW = "category/new"
@@ -542,10 +543,14 @@ fun SubscriptionManagerApp(
                         initialRate = state.exchangeRate,
                         onSave = saveExchangeRate,
                         onSaveSuccess = { navigateToList(); showSavedMessage() },
+                        onOpenLicenses = { navController.navigate(Destinations.OPEN_SOURCE_LICENSES) },
                     )
                 } else {
-                    SettingsLoadingScreen()
+                    SettingsLoadingScreen(onOpenLicenses = { navController.navigate(Destinations.OPEN_SOURCE_LICENSES) })
                 }
+            }
+            composable(Destinations.OPEN_SOURCE_LICENSES) {
+                OpenSourceLicensesScreen(onBack = { navController.popBackStack() })
             }
             composable(Destinations.SHARING) {
                 SharingScreen(
