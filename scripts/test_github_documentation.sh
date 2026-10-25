@@ -142,7 +142,10 @@ assert "pull_request" in pr_events
 assert pr["jobs"]["quality-and-staging-apk"]["env"]["API_BASE_URL"]
 assert pr["concurrency"]["cancel-in-progress"] is True
 assert staging["permissions"] == {"actions": "read", "pull-requests": "read"}
-assert "workflow_run" in staging_events
+assert "pull_request_target" in staging_events
+assert "workflow_run" not in staging_events
+assert staging_events["pull_request_target"]["branches"] == ["main"]
+assert set(staging_events["pull_request_target"]["types"]) == {"opened", "synchronize", "reopened", "ready_for_review"}
 assert staging["concurrency"]["cancel-in-progress"] is False
 staging_steps = staging["jobs"]["validate-sign-and-distribute"]["steps"]
 assert any(step.get("name") == "Install and verify pinned Firebase CLI" for step in staging_steps)
