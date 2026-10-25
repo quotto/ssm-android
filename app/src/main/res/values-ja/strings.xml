@@ -112,6 +112,8 @@
     <string name="exchange_rate_supporting">1以上の整数を入力してください</string>
     <string name="settings_save_error">換算レートを保存できませんでした。もう一度お試しください。</string>
     <string name="settings_loading">設定を読み込んでいます</string>
+    <string name="open_source_licenses">オープンソースライセンス</string>
+    <string name="open_source_licenses_load_error">ライセンス情報を読み込めませんでした。</string>
     <string name="save">保存</string>
     <string name="cancel">キャンセル</string>
     <string name="apply">反映</string>

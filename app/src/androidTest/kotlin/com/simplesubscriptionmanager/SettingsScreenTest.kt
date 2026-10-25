@@ -73,6 +73,21 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun openSourceLicensesCanBeReadAndReturnToSettings() {
+        openSettings()
+        composeRule.onNodeWithTag("open_source_licenses_link").performClick()
+        composeRule.onNodeWithTag("licenses_heading").assertIsDisplayed()
+        composeRule.onNodeWithTag("licenses_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("license_item_androidx.activity:activity").performClick()
+        composeRule.onNodeWithTag("licenses_detail").assertIsDisplayed()
+        composeRule.onNodeWithText("Apache License 2.0").assertIsDisplayed()
+        composeRule.onNodeWithTag("licenses_back").performClick()
+        composeRule.onNodeWithTag("licenses_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("licenses_back").performClick()
+        composeRule.onNodeWithTag("settings_heading").assertIsDisplayed()
+    }
+
+    @Test
     fun invalidExchangeRatesShowFieldErrorAndDoNotLeaveSettings() {
         openSettings()
         val input = composeRule.onNodeWithTag("exchange_rate_input")
