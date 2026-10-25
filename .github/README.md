@@ -7,7 +7,7 @@
 | Workflow | 起動条件 | 主な処理 | 権限・保存 |
 | --- | --- | --- | --- |
 | `android-pr.yml` | `main` を対象とする同一リポジトリ PR の作成・更新・Ready for review | staging の unit test、lint、release APK 作成、追跡用 metadata/SHA-256 と承認済み Firebase CLI lock 付き成果物保存 | `contents: read`、staging APK と検証情報を14日保存。fork PR にはジョブを実行せず、Secrets は渡さない |
-| `android-staging-distribute.yml` | `android-pr.yml` の成功した `pull_request` run 完了 | 完了済み run の成果物・PR provenance・署名・APK identity を検証し、Firebase App Distribution へ配布 | `actions: read`、`pull-requests: read`、`staging` 環境。配布対象は検証済み成果物のみ |
+| `android-staging-distribute.yml` | `main` 宛の同一リポジトリ PR 作成・更新・再開・Ready for review | 対象PRの品質ゲート成功を待ち、run の成果物・PR provenance・署名・APK identity を検証し、Firebase App Distribution へ配布 | `actions: read`、`pull-requests: read`、`staging` 環境。配布対象は検証済み成果物のみ |
 | `android-production.yml` | `main` への push、または手動実行 | production の unit/lint、Pixel API 31/36 の GMD UI テスト、成功後の署名済み production AAB と mapping/native symbols 作成 | `contents: read`、production 環境、AABとmapping/native symbolsのartifactおよび失敗診断を14日保存。E2E失敗は常時非ブロッキングで警告・診断を残す |
 | `android-play-internal.yml` | `main` 上の `workflow_dispatch` のみ | 明示した品質ゲートrun IDとversionCodeの run・成果物・provenance・SHA-256・AAB実体を検証し、内部テストへ配布 | `actions: read`、`contents: read`、production 環境、配布実績を90日保存、同時実行をキャンセルしない |
 
@@ -139,7 +139,7 @@ ANDROID_SERIAL=<serial> ./gradlew connectedDebugAndroidTest \
 
 1. PR の CI 実行には repository/org Variables の `API_BASE_URL`、`SHARING_TERMS_URL`、`SHARING_PRIVACY_URL`、`SHARING_LINK_BASE_URL` と staging Firebase Android 設定値を用意します。ローカルでは同じキーを`local.properties`へ設定できます。API URLとApp Links origin未設定時はstagingの既定値を使用し、Firebase設定未設定時はジョブを失敗させます。値をログへ出力せず、URL は HTTPS、query/fragment/userinfo なし、末尾 `/` なしであることを確認します。
 2. `android-pr.yml` を `main` 対象の同一リポジトリ PR で実行し、unit test、lint、staging release APK と metadata/SHA-256、承認済みCLI lockの成功を確認します。成果物は14日間だけ保存されます。
-3. PR workflow の成功完了を受けて `android-staging-distribute.yml` が起動します。staging Environment Variables/Secrets を使い、run と PR の provenance、成果物 identity、署名を検証してから、固定lock・checksum 検証済み Firebase CLI で App Distribution の `completed` 配布を行います。
+3. PR の作成・更新時に `android-staging-distribute.yml` が起動し、対象コミットの `android-pr.yml` 成功を待ちます。staging Environment Variables/Secrets と staging API 設定を使い、run と PR の provenance、成果物 identity、署名を検証してから、固定lock・checksum 検証済み Firebase CLI で App Distribution の `completed` 配布を行います。
 4. API 接続先と package を確認し、production 用設定を staging 端末へ混在させません。staging build は Play の production/internal track へ配布しません。
 
 ```sh

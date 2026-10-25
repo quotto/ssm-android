@@ -1,39 +1,62 @@
 name: Android staging distribution
 
 on:
-  workflow_run:
-    workflows: [Android PR]
-    types: [completed]
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   actions: read
   pull-requests: read
 
 concurrency:
-  group: android-staging-distribute-${{ github.event.workflow_run.id }}
+  group: android-staging-distribute-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
   validate-sign-and-distribute:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     environment:
       name: staging
     env:
-      RUN_ID: ${{ github.event.workflow_run.id }}
-      SOURCE_RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
-      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-      HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
-      PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      EVENT_TIME: ${{ github.event.pull_request.updated_at }}
       EXPECTED_WORKFLOW: Android PR
       FIREBASE_APP_ID_STAGING: ${{ vars.FIREBASE_APP_ID_STAGING }}
       FIREBASE_TESTER_GROUPS_STAGING: ${{ vars.FIREBASE_TESTER_GROUPS_STAGING }}
       VERSION_MAJOR: ${{ vars.VERSION_MAJOR }}
       VERSION_MINOR: ${{ vars.VERSION_MINOR }}
     steps:
-      # This privileged workflow deliberately has no checkout step. It only
-      # consumes a known artifact after validating its run and PR provenance.
+      # This privileged workflow never checks out PR code. It waits for the
+      # matching unprivileged quality gate before consuming its artifact.
+      - name: Wait for this PR revision quality gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$HEAD_REPOSITORY" = "$GITHUB_REPOSITORY"
+          event_epoch="$(date -u -d "$EVENT_TIME" +%s)"
+          for attempt in $(seq 1 90); do
+            runs="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/android-pr.yml/runs" -f event=pull_request -f head_sha="$HEAD_SHA" -f per_page=100)"
+            source_run="$(jq -c --argjson pr "$PR_NUMBER" --argjson since "$((event_epoch - 60))" '[.workflow_runs[] | select(.name == "Android PR" and .event == "pull_request" and .head_repository.full_name == env.GITHUB_REPOSITORY and ([.pull_requests[].number] | index($pr)) and ((.created_at | fromdateiso8601) >= $since))] | sort_by(.created_at, .id) | last // empty' <<<"$runs")"
+            if [[ -n "$source_run" ]]; then
+              status="$(jq -r .status <<<"$source_run")"
+              conclusion="$(jq -r .conclusion <<<"$source_run")"
+              if [[ "$status" == completed ]]; then
+                test "$conclusion" = success
+                echo "RUN_ID=$(jq -r .id <<<"$source_run")" >> "$GITHUB_ENV"
+                echo "SOURCE_RUN_NUMBER=$(jq -r .run_number <<<"$source_run")" >> "$GITHUB_ENV"
+                exit 0
+              fi
+            fi
+            sleep 30
+          done
+          echo "Matching Android PR quality gate did not complete in time" >&2
+          exit 1
       - name: Validate workflow and pull request provenance
         env:
           GH_TOKEN: ${{ github.token }}
@@ -62,11 +85,11 @@ jobs:
       - name: Download the exact completed-run artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: staging-release-${{ github.event.workflow_run.id }}
+          name: staging-release-${{ env.RUN_ID }}
           path: artifact
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ env.RUN_ID }}
 
       - name: Verify artifact metadata and digest
         run: |
