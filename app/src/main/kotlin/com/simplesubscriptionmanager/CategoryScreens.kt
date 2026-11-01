@@ -177,7 +177,7 @@ internal fun CategoryManagementScreen(
                 Text(stringResource(R.string.category_empty))
             }
             else -> LazyColumn(
-                Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+                Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp).testTag("category_management_list"),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(categories.sortedBy { it.name }, key = { it.id }) { category ->
@@ -374,21 +374,23 @@ internal fun CategoryEditorScreen(
                     saving = true
                     scope.launch {
                         val result = try { onSave(Category(id = existing?.id.orEmpty(), name = normalizedName, color = color)) } catch (error: CancellationException) { throw error }
-                        saving = false
-                        if (result.isSuccess) {
-                            result.getOrNull()?.let(onSavedCategory)
-                            withContext(Dispatchers.Main.immediate) { onSaved() }
-                        } else if (result.exceptionOrNull() is DuplicateCategoryNameException) {
-                            duplicateSaveError = true
-                        } else if (result.exceptionOrNull() is com.simplesubscriptionmanager.network.SharingItemConflictException) {
-                            val conflict = result.exceptionOrNull() as com.simplesubscriptionmanager.network.SharingItemConflictException
-                            val latest = (conflict.currentItem as? com.simplesubscriptionmanager.network.SharingConflictItem.Category)?.value
-                            if (latest == null) onDeletedConflict() else {
-                                conflictLatest = latest
-                                conflictError = true
+                        withContext(Dispatchers.Main.immediate) {
+                            saving = false
+                            if (result.isSuccess) {
+                                result.getOrNull()?.let(onSavedCategory)
+                                onSaved()
+                            } else if (result.exceptionOrNull() is DuplicateCategoryNameException) {
+                                duplicateSaveError = true
+                            } else if (result.exceptionOrNull() is com.simplesubscriptionmanager.network.SharingItemConflictException) {
+                                val conflict = result.exceptionOrNull() as com.simplesubscriptionmanager.network.SharingItemConflictException
+                                val latest = (conflict.currentItem as? com.simplesubscriptionmanager.network.SharingConflictItem.Category)?.value
+                                if (latest == null) onDeletedConflict() else {
+                                    conflictLatest = latest
+                                    conflictError = true
+                                }
+                            } else {
+                                saveError = true
                             }
-                        } else {
-                            saveError = true
                         }
                     }
                 },
