@@ -1028,6 +1028,7 @@ internal fun ListScreen(
                         )
                     }
                 },
+                expandedHeight = if (LocalDensity.current.fontScale >= 1.5f) 112.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 actions = {
                     if (shared) {
