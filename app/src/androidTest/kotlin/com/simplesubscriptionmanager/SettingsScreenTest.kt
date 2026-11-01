@@ -128,7 +128,7 @@ class SettingsScreenTest {
                 Subscription(
                     serviceName = "設定再計算",
                     billingCycle = BillingCycle.MONTHLY,
-                    amount = 2,
+                    amount = 200,
                     currency = Currency.USD,
                     id = "550e8400-e29b-41d4-a716-446655440121",
                 ).toEntity(now = 1_000, createdAt = 1_000),
@@ -144,6 +144,9 @@ class SettingsScreenTest {
             composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("tab_summary").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithContentDescription("月額合計、400円").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithContentDescription("月額合計、400円").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_list").performClick()
         composeRule.onNodeWithText("400円/月").assertIsDisplayed()

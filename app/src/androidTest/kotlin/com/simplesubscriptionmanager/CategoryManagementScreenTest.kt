@@ -100,10 +100,10 @@ class CategoryManagementScreenTest {
 
         composeRule.onNodeWithTag("category_editor_name").performTextInput("変更")
         composeRule.onNodeWithTag("category_editor_save").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("category_conflict").assertIsDisplayed()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_conflict").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("category_conflict").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("category_editor_name").assertTextContains("変更", substring = true)
-        composeRule.onNodeWithTag("category_review_latest").performClick()
+        composeRule.onNodeWithTag("category_review_latest").performScrollTo().performClick()
         assertTrue(reviewed)
         composeRule.onNodeWithTag("category_editor_name").assertTextContains("最新版")
     }

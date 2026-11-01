@@ -211,12 +211,17 @@ class MainActivityTest {
         val musicId = runBlocking { database.categoryDao().findByName("音楽")!!.id }
         composeRule.onNodeWithTag("category_filter_option_$videoId").performScrollTo().performClick()
         composeRule.onNodeWithTag("category_filter_option_$musicId").performScrollTo().performClick()
+        composeRule.onNodeWithTag("category_filter_toggle").performClick()
         composeRule.onNodeWithText("動画対象").assertIsDisplayed()
         composeRule.onNodeWithText("音楽対象").assertIsDisplayed()
         composeRule.onAllNodesWithText("未分類対象").assertCountEquals(0)
+        composeRule.onNodeWithTag("category_filter_toggle").performClick()
         composeRule.onNodeWithTag("category_filter_uncategorized").performScrollTo().performClick()
+        composeRule.onNodeWithTag("category_filter_toggle").performClick()
         composeRule.onNodeWithText("未分類対象").assertIsDisplayed()
+        composeRule.onNodeWithTag("category_filter_toggle").performClick()
         composeRule.onNodeWithTag("category_filter_all").performClick()
+        composeRule.onNodeWithTag("category_filter_toggle").performClick()
         composeRule.onNodeWithText("動画対象").assertIsDisplayed()
         composeRule.onNodeWithText("音楽対象").assertIsDisplayed()
         composeRule.onNodeWithText("未分類対象").assertIsDisplayed()
@@ -530,9 +535,11 @@ class MainActivityTest {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         composeRule.onAllNodesWithTag("tab_list").assertCountEquals(0)
         composeRule.onNodeWithTag("preset_search_button").performClick()
+        composeRule.onAllNodesWithTag("tab_list").assertCountEquals(0)
+        composeRule.onNodeWithContentDescription("戻る").performClick()
+        composeRule.onAllNodesWithTag("tab_list").assertCountEquals(0)
+        composeRule.onNodeWithContentDescription("戻る").performClick()
         composeRule.onNodeWithTag("tab_list").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("戻る").performClick()
-        composeRule.onNodeWithContentDescription("戻る").performClick()
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.onNodeWithText("一覧").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_summary").performClick()
@@ -701,9 +708,19 @@ class MainActivityTest {
         composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
         composeRule.onNodeWithTag("service_name").performTextInput("再生成保持サービス")
         composeRule.onNodeWithTag("amount").performTextInput("1200")
-        composeRule.onNodeWithTag("category_name").performClick()
-        composeRule.onNodeWithText("動画配信").performClick()
         hideSoftwareKeyboard()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("category_loading").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("category_name").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("category_create_new").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("動画配信").performScrollTo().performClick()
+        assertEquals(
+            listOf("カテゴリ、動画配信"),
+            composeRule.onNodeWithTag("category_name").fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
+        )
         composeRule.onNodeWithTag("cycle_annual").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithTag("currency_usd").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithTag("cycle_annual").assertIsSelected()
@@ -715,7 +732,11 @@ class MainActivityTest {
         composeRule.onNodeWithTag("edit_heading").assertIsDisplayed()
         composeRule.onNodeWithTag("service_name").assertTextContains("再生成保持サービス")
         composeRule.onNodeWithTag("amount").assertTextContains("1200")
-        composeRule.onNodeWithText("動画配信").assertIsDisplayed()
+        composeRule.onNodeWithTag("category_name").performScrollTo()
+        assertEquals(
+            listOf("カテゴリ、動画配信"),
+            composeRule.onNodeWithTag("category_name").fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
+        )
         composeRule.onNodeWithTag("cycle_annual").assertIsSelected()
         composeRule.onNodeWithTag("currency_usd").assertIsSelected()
     }

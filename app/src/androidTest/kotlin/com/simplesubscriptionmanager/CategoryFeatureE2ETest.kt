@@ -12,7 +12,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -73,6 +75,8 @@ class CategoryFeatureE2ETest {
                 SubscriptionManagerApp(viewModel = viewModel)
             }
         }
+        composeRule.waitUntil(5_000) { viewModel.uiState.value.categoriesLoaded }
+        composeRule.waitForIdle()
     }
 
     @After
@@ -85,6 +89,7 @@ class CategoryFeatureE2ETest {
     @Test
     fun addAssignEditAndDeleteCategoryUpdatesSubscriptionCard() {
         composeRule.onNodeWithTag("tab_category").performSemanticsAction(SemanticsActions.OnClick)
+        scrollToCategory("動画配信")
         composeRule.onNodeWithText("動画配信").assertIsDisplayed()
 
         composeRule.onNodeWithTag("category_add").performClick()
@@ -96,6 +101,7 @@ class CategoryFeatureE2ETest {
         composeRule.waitUntil(5_000) { runBlocking { database.categoryDao().findByName("開発") != null } }
         assertEquals("#FFA726", runBlocking { database.categoryDao().findByName("開発")!!.color })
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_add").fetchSemanticsNodes().isNotEmpty() }
+        scrollToCategory("開発")
         composeRule.onNodeWithText("開発").assertIsDisplayed()
         composeRule.onAllNodesWithText("保存しました").assertCountEquals(0)
 
@@ -121,6 +127,7 @@ class CategoryFeatureE2ETest {
         composeRule.onNodeWithTag("tab_category").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_add").fetchSemanticsNodes().isNotEmpty() }
         val categoryId = runBlocking { database.categoryDao().findByName("開発")!!.id }
+        scrollToCategory("開発")
         composeRule.onNodeWithTag("category_edit_$categoryId").performClick()
         composeRule.onAllNodesWithTag("bottom_navigation").assertCountEquals(0)
         composeRule.onNodeWithTag("category_editor_name").performTextReplacement("開発ツール")
@@ -128,6 +135,7 @@ class CategoryFeatureE2ETest {
         composeRule.onNodeWithTag("category_editor_save").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitUntil(5_000) { runBlocking { database.categoryDao().findByName("開発ツール") != null } }
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("開発ツール").fetchSemanticsNodes().isNotEmpty() }
+        scrollToCategory("開発ツール")
         composeRule.onNodeWithText("開発ツール").assertIsDisplayed()
         composeRule.onAllNodesWithText("保存しました").assertCountEquals(0)
 
@@ -139,6 +147,7 @@ class CategoryFeatureE2ETest {
 
         composeRule.onNodeWithTag("tab_category").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_add").fetchSemanticsNodes().isNotEmpty() }
+        scrollToCategory("開発ツール")
         composeRule.onNodeWithText("開発ツール").performTouchInput { swipeRight() }
         composeRule.onNodeWithText("削除").performClick()
         composeRule.onNodeWithTag("tab_list").performSemanticsAction(SemanticsActions.OnClick)
@@ -155,6 +164,7 @@ class CategoryFeatureE2ETest {
         composeRule.onNodeWithTag("service_name").performTextInput("編集起点サービス")
         composeRule.onNodeWithTag("amount").performTextInput("100")
         composeRule.onNodeWithTag("category_name").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_create_new").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithTag("category_create_new").performClick()
         composeRule.onAllNodesWithTag("bottom_navigation").assertCountEquals(0)
         composeRule.onNodeWithTag("category_editor_name").performTextInput("編集起点カテゴリ")
@@ -174,6 +184,7 @@ class CategoryFeatureE2ETest {
         composeRule.onNodeWithTag("service_name").performTextInput("キャンセル保持サービス")
         composeRule.onNodeWithTag("amount").performTextInput("250")
         composeRule.onNodeWithTag("category_name").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_create_new").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithTag("category_create_new").performClick()
         composeRule.onNodeWithTag("category_editor_name").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("戻る").performClick()
@@ -199,6 +210,7 @@ class CategoryFeatureE2ETest {
         val aiCategoryId = runBlocking { database.categoryDao().findByName("AIアシスタント")!!.id }
         composeRule.onNodeWithTag("category_option_$aiCategoryId").performClick()
         composeRule.onNodeWithTag("category_name").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_create_new").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithTag("category_create_new").performClick()
         composeRule.onNodeWithContentDescription("戻る").performClick()
 
@@ -214,6 +226,13 @@ class CategoryFeatureE2ETest {
         }
         val configuration = composeRule.onNodeWithTag("subscription_card_$subscriptionId").fetchSemanticsNode().config
         assertEquals(expected, configuration[UiDesignSemantics.CategoryColorHex])
+    }
+
+    private fun scrollToCategory(name: String) {
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("category_management_list").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("category_management_list").performScrollToNode(hasText(name))
     }
 
     private fun subscriptionCount(): Int = database.openHelper.readableDatabase

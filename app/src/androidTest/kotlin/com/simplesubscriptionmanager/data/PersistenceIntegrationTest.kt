@@ -54,7 +54,7 @@ class PersistenceIntegrationTest {
         assertEquals(0L, stored.amount)
         assertTrue(stored.created_at > 0)
         assertEquals(stored.created_at, stored.updated_at)
-        assertEquals(listOf("AIアシスタント", "a", "z", "動画配信"), repository.categories.first())
+        assertEquals((INITIAL_CATEGORIES.map { it.name } + listOf("a", "z")).sorted(), repository.categories.first())
 
         val updateResult = repository.update(stored.toDomain().getOrThrow().copy(serviceName = "音楽  ", categoryName = "音楽"))
         assertTrue(updateResult.isSuccess)
