@@ -61,6 +61,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Create
 import com.simplesubscriptionmanager.data.SharingRole
@@ -89,6 +90,7 @@ internal fun SharingScreen(
     onLeave: suspend () -> Result<Unit> = { Result.success(Unit) },
     onPrepareCloudDelete: suspend () -> Result<Unit> = { Result.success(Unit) },
     onDeleteCloudData: suspend () -> Result<Unit> = { Result.success(Unit) },
+    onRefresh: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -103,10 +105,23 @@ internal fun SharingScreen(
             modifier = Modifier.testTag("sharing_top_bar").semantics { this[UiDesignSemantics.ContainerColorRole] = "background" },
             title = { Text(stringResource(R.string.sharing), style = MaterialTheme.typography.headlineSmall) },
             colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            actions = {
+                if (state.role != null) {
+                    IconButton(onClick = onRefresh, enabled = !state.refreshing, modifier = Modifier.testTag("sharing_refresh")) {
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh_shared_data))
+                    }
+                }
+            },
         )
     }) { padding ->
+        SharedRefreshContainer(
+            shared = state.role != null,
+            refreshing = state.refreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding).testTag("sharing_pull_refresh"),
+        ) {
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when {
@@ -146,6 +161,7 @@ internal fun SharingScreen(
                     }
                 }
             }
+        }
         }
     }
 }

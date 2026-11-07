@@ -18,6 +18,7 @@ import com.simplesubscriptionmanager.domain.SummaryPeriod
 import com.simplesubscriptionmanager.domain.summarizeCategories
 import com.simplesubscriptionmanager.sync.PresetSyncRunner
 import com.simplesubscriptionmanager.sync.SharingCoordinator
+import com.simplesubscriptionmanager.sync.SharingSyncOutcome
 import com.simplesubscriptionmanager.sync.SharingStartCoordinator
 import com.simplesubscriptionmanager.sync.SharingJoinCoordinator
 import com.simplesubscriptionmanager.sync.SharingCrudCoordinator
@@ -147,6 +148,8 @@ class MainViewModel(
         val invitation: SharingInvitationCreated? = null,
         val revocationGeneration: Int = 0,
         val mutationBlockedReason: String? = null,
+        val refreshing: Boolean = false,
+        val refreshErrorGeneration: Int = 0,
     ) {
         val pending: Boolean get() = pendingOperationType != null
     }
@@ -262,13 +265,38 @@ class MainViewModel(
     }
 
     fun refreshSharing() {
+        if (_sharingUiState.value.role == null || _sharingUiState.value.refreshing) return
         sharingCoordinator?.let { coordinator ->
+            _sharingUiState.value = _sharingUiState.value.copy(refreshing = true)
             viewModelScope.launch {
-                val recovered = recoverPendingCrud()
-                if (recovered.isSuccess) coordinator.manualRefresh()
-                refreshSharingStatus()
+                try {
+                    val recovered = recoverPendingCrud()
+                    val failed = if (recovered.isSuccess) {
+                        coordinator.manualRefresh().outcome in setOf(SharingSyncOutcome.OFFLINE, SharingSyncOutcome.FAILED)
+                    } else {
+                        true
+                    }
+                    refreshSharingStatus()
+                    if (failed) {
+                        _sharingUiState.value = _sharingUiState.value.copy(
+                            refreshErrorGeneration = _sharingUiState.value.refreshErrorGeneration + 1,
+                        )
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    _sharingUiState.value = _sharingUiState.value.copy(
+                        refreshErrorGeneration = _sharingUiState.value.refreshErrorGeneration + 1,
+                    )
+                } finally {
+                    _sharingUiState.value = _sharingUiState.value.copy(refreshing = false)
+                }
             }
         }
+    }
+
+    fun consumeSharingRefreshError() {
+        _sharingUiState.value = _sharingUiState.value.copy(refreshErrorGeneration = 0)
     }
 
     suspend fun startSharing(): Result<Unit> {

@@ -309,10 +309,17 @@ fun SubscriptionManagerApp(
     val sharingItemDeletedMessage = stringResource(R.string.sharing_item_deleted)
     val sharingConflictMessage = stringResource(R.string.sharing_item_conflict)
     val sharingRevokedMessage = stringResource(R.string.sharing_revoked_notice)
+    val sharingRefreshErrorMessage = stringResource(R.string.sharing_refresh_failed)
     LaunchedEffect(state.presetSyncError) {
         if (state.presetSyncError) {
             snackbarHostState.showSnackbar(syncErrorMessage)
             viewModel.consumePresetSyncError()
+        }
+    }
+    LaunchedEffect(sharingState.refreshErrorGeneration) {
+        if (sharingState.refreshErrorGeneration > 0) {
+            snackbarHostState.showSnackbar(sharingRefreshErrorMessage)
+            viewModel.consumeSharingRefreshError()
         }
     }
     fun navigateToList() {
@@ -449,12 +456,16 @@ fun SubscriptionManagerApp(
                 SummaryScreen(
                     state = state,
                     onAdd = { navController.navigate(Destinations.EDIT) },
+                    shared = sharingState.role != null,
+                    refreshing = sharingState.refreshing,
+                    onRefresh = viewModel::refreshSharing,
                 )
             }
             composable(Destinations.LIST) {
                 ListScreen(
                     state = state,
                     shared = sharingState.role != null,
+                    refreshing = sharingState.refreshing,
                     onRefresh = viewModel::refreshSharing,
                     onEdit = { id -> navController.navigate("${Destinations.EDIT}/$id") },
                     onAdd = { navController.navigate(Destinations.EDIT) },
@@ -555,6 +566,7 @@ fun SubscriptionManagerApp(
             composable(Destinations.SHARING) {
                 SharingScreen(
                     state = sharingState,
+                    onRefresh = viewModel::refreshSharing,
                     inviteToken = inviteToken,
                     invite = inviteState,
                     onStart = viewModel::startSharing,
@@ -661,7 +673,13 @@ fun SubscriptionManagerApp(
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-internal fun SummaryScreen(state: com.simplesubscriptionmanager.ui.MainUiState, onAdd: () -> Unit) {
+internal fun SummaryScreen(
+    state: com.simplesubscriptionmanager.ui.MainUiState,
+    onAdd: () -> Unit,
+    shared: Boolean = false,
+    refreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
+) {
     var annual by rememberSaveable { mutableStateOf(false) }
     var selectedCategoryKey by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedItemKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -750,45 +768,40 @@ internal fun SummaryScreen(state: com.simplesubscriptionmanager.ui.MainUiState, 
             }
         },
     ) { innerPadding ->
+        SharedRefreshContainer(
+            shared = shared,
+            refreshing = refreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(innerPadding).testTag("summary_pull_refresh"),
+        ) {
         if (!state.subscriptionsLoaded) {
             Column(
-                Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
             ) {
-                Text(stringResource(R.string.summary_heading), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth().testTag("summary_heading"))
+                SummaryRefreshHeader(stringResource(R.string.summary_heading), shared, refreshing, onRefresh)
                 CircularProgressIndicator(modifier = Modifier.testTag("summary_loading"))
                 Text(stringResource(R.string.summary_loading))
             }
         } else if (summaryResult.isFailure) {
-            Column(Modifier.fillMaxSize().padding(innerPadding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                Text(stringResource(R.string.summary_heading), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("summary_heading"))
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                SummaryRefreshHeader(stringResource(R.string.summary_heading), shared, refreshing, onRefresh)
                 Text(stringResource(R.string.summary_error), modifier = Modifier.testTag("summary_error"))
             }
         } else {
             Column(
-                Modifier.fillMaxSize().padding(innerPadding).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (selectedCategoryKey != null) {
-                        IconButton(onClick = ::leaveSummaryContext, modifier = Modifier.testTag("summary_back")) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                        }
-                    }
-                    Text(
-                        selectedCategory?.categoryName ?: if (selectedCategory != null) categoryNoneLabel else stringResource(R.string.summary_heading),
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.testTag("summary_heading"),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                SummaryRefreshHeader(
+                    title = selectedCategory?.categoryName ?: if (selectedCategory != null) categoryNoneLabel else stringResource(R.string.summary_heading),
+                    shared = shared,
+                    refreshing = refreshing,
+                    onRefresh = onRefresh,
+                    onBack = if (selectedCategoryKey != null) ::leaveSummaryContext else null,
+                )
                 val chartSlices = if (selectedCategory != null) {
                     detailChartItems.map { item ->
                         when (item) {
@@ -911,6 +924,31 @@ internal fun SummaryScreen(state: com.simplesubscriptionmanager.ui.MainUiState, 
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun SummaryRefreshHeader(
+    title: String,
+    shared: Boolean,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    onBack: (() -> Unit)? = null,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        if (onBack != null) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("summary_back")) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+            }
+        }
+        Text(title, style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.weight(1f).testTag("summary_heading"), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (shared) {
+            IconButton(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.testTag("summary_refresh")) {
+                Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh_shared_data))
+            }
+        }
     }
 }
 
@@ -966,6 +1004,7 @@ private fun summaryPeriodAmount(amount: com.simplesubscriptionmanager.domain.Tot
 internal fun ListScreen(
     state: com.simplesubscriptionmanager.ui.MainUiState,
     shared: Boolean = false,
+    refreshing: Boolean = false,
     onRefresh: () -> Unit = {},
     onEdit: (String) -> Unit,
     onAdd: () -> Unit,
@@ -1032,7 +1071,7 @@ internal fun ListScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 actions = {
                     if (shared) {
-                        IconButton(onClick = onRefresh, modifier = Modifier.testTag("subscription_refresh")) {
+                        IconButton(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.testTag("subscription_refresh")) {
                             Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh_shared_data))
                         }
                     }
@@ -1051,8 +1090,10 @@ internal fun ListScreen(
             ) { Icon(Icons.Default.Add, contentDescription = null) }
         },
     ) { innerPadding ->
+        SharedRefreshContainer(shared, refreshing, onRefresh,
+            modifier = Modifier.fillMaxSize().padding(innerPadding).testTag("subscription_pull_refresh")) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
             contentPadding = PaddingValues(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1203,6 +1244,7 @@ internal fun ListScreen(
                     )
                 }
             }
+        }
         }
     }
     pendingDelete?.let { subscription ->
