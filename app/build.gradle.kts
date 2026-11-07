@@ -12,6 +12,7 @@ plugins {
 // matching protected Firebase configuration outside version control.
 if (!project.hasProperty("skipGoogleServices")) {
     apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
 }
 
 val localProperties = Properties().apply {
@@ -169,11 +170,13 @@ android {
 
     buildTypes {
         debug {
+            manifestPlaceholders["crashlyticsCollectionEnabled"] = "false"
             val coverageEnabled = providers.gradleProperty("coverage").orNull == "true"
             enableUnitTestCoverage = coverageEnabled
             enableAndroidTestCoverage = coverageEnabled
         }
         release {
+            manifestPlaceholders["crashlyticsCollectionEnabled"] = "true"
             isMinifyEnabled = true
             isShrinkResources = true
             ndk {
@@ -233,6 +236,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation(platform("com.google.firebase:firebase-bom:34.2.0"))
     implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-crashlytics")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
     implementation("com.squareup.moshi:moshi:1.15.2")
     implementation("com.google.zxing:core:3.5.4")

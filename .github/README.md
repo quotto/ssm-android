@@ -64,6 +64,8 @@ CI の production 品質ゲートは workflow 内で次の構成を実行しま�
 1. production unit test と lint、および software rendering の Pixel API 31、API 36 GMD UI テストを別runnerで並列実行する。
 2. unit/lintが成功すれば、E2Eの成否にかかわらず署名済み production AAB、metadata、SHA-256 と productionRelease の mapping/native symbols を作成し、それぞれのartifactを14日保存する。native symbolsのZIP生成には `mergeProductionReleaseNativeDebugMetadata` も明示実行する。ZIPが生成されない場合は状態をartifactとrun summaryに残して、AABとmappingの保存を続ける。E2E失敗時は警告、run summary、失敗診断artifactを残す。
 
+Crashlytics Gradle pluginはFirebase設定があるproductionReleaseビルドのR8 mappingをFirebaseへアップロードする。CIで保存する`mapping.txt`は別途の監査・再確認用で、アップロードの代替ではない。`-PskipGoogleServices`はGoogle ServicesとCrashlytics Gradle pluginを適用しないため、これを付けたローカルビルドではSDKの実送信とmappingアップロードを確認できない。stagingで合成クラッシュと送信内容を確認し、プライバシーポリシーとPlay Data safetyを整合させてからproduction配布へ進む。
+
 ローカルでは、staging または production の対象環境値を `local.properties` に設定して、片方の flavor を検証します。
 
 ```sh

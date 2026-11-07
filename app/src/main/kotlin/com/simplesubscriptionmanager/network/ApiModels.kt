@@ -35,5 +35,4 @@ enum class ApiFailureKind {
 class PresetApiException(
     val kind: ApiFailureKind,
     message: String,
-    cause: Throwable? = null,
-) : Exception(message, cause)
+) : Exception(message)

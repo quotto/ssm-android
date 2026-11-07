@@ -43,8 +43,7 @@ private val CATEGORY_LIST_BACKGROUND_COLORS = mapOf(
 fun categoryListBackgroundColor(color: String): String? =
     CATEGORY_LIST_BACKGROUND_COLORS[color.uppercase()]
 
-class DuplicateCategoryNameException(cause: Throwable? = null) :
-    IllegalArgumentException("同じカテゴリ名が登録されています", cause)
+class DuplicateCategoryNameException : IllegalArgumentException("同じカテゴリ名が登録されています")
 
 data class Category(
     val name: String,

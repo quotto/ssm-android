@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -45,12 +46,13 @@ class CategoryRepositoryTest {
     @Test
     fun `unique constraint is exposed as duplicate category failure`() = runTest {
         val dao = RecordingCategoryDao().apply {
-            insertException = SQLiteConstraintException("UNIQUE constraint failed: categories.name")
+            insertException = SQLiteConstraintException("UNIQUE constraint failed: secret-category")
         }
 
         val result = CategoryRepository(dao).add(Category(name = "動画", color = "#42A5F5"))
 
         assertTrue(result.exceptionOrNull() is DuplicateCategoryNameException)
+        assertNull(result.exceptionOrNull()?.cause)
     }
 
     @Test

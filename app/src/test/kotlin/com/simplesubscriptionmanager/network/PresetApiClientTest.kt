@@ -3,6 +3,7 @@ package com.simplesubscriptionmanager.network
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,13 +69,14 @@ class PresetApiClientTest {
     fun `transport failure is converted to a safe client exception`() = runBlocking {
         val client = PresetApiClient(
             tokenProvider = IdTokenProvider { "token" },
-            transport = ApiTransport { _, _ -> throw java.io.IOException("socket details") },
+            transport = ApiTransport { _, _ -> throw java.io.IOException("secret-token service-name") },
         )
 
         val error = runCatching { client.getPresetVersion() }.exceptionOrNull() as PresetApiException
 
         assertEquals(ApiFailureKind.TRANSPORT, error.kind)
         assertEquals("Network request failed", error.message)
+        assertNull(error.cause)
     }
 
     @Test
@@ -95,7 +97,7 @@ class PresetApiClientTest {
     @Test
     fun `authentication errors and header injection tokens are rejected`() = runBlocking {
         val authFailure = PresetApiClient(
-            tokenProvider = IdTokenProvider { throw IllegalStateException("provider failure") },
+            tokenProvider = IdTokenProvider { throw IllegalStateException("secret-token service-name") },
             transport = RecordingTransport(ApiHttpResponse(200, "application/json", "{\"version\":1}")),
         )
         val injectedToken = PresetApiClient(
@@ -103,7 +105,9 @@ class PresetApiClientTest {
             transport = RecordingTransport(ApiHttpResponse(200, "application/json", "{\"version\":1}")),
         )
 
-        assertEquals(ApiFailureKind.AUTHENTICATION, (runCatching { authFailure.getPresetVersion() }.exceptionOrNull() as PresetApiException).kind)
+        val authError = runCatching { authFailure.getPresetVersion() }.exceptionOrNull() as PresetApiException
+        assertEquals(ApiFailureKind.AUTHENTICATION, authError.kind)
+        assertNull(authError.cause)
         assertEquals(ApiFailureKind.AUTHENTICATION, (runCatching { injectedToken.getPresetVersion() }.exceptionOrNull() as PresetApiException).kind)
     }
 

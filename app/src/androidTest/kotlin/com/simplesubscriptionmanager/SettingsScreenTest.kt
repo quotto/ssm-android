@@ -143,6 +143,7 @@ class SettingsScreenTest {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty()
         }
+        assertEquals(200L, runBlocking { preferences.exchangeRate.first() })
         composeRule.onNodeWithTag("tab_summary").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithContentDescription("月額合計、400円").fetchSemanticsNodes().isNotEmpty()
