@@ -84,6 +84,16 @@ Kotlin、Jetpack Compose、Material 3を使用し、単一Activity内で画面�
 
 Android Auto Backupと端末間転送を無効化する。アプリ独自のエクスポート、インポート、永続ログは提供しない。クラウド同期はユーザーが明示的に有効化した共有機能に限る。Firebase IDトークン、招待token、Firebase UID、設定値およびAPIエラー本文をアプリ独自に保存・出力しない。登録データは共有専用API以外へ送信しない。
 
+### 6.1 障害診断（AR-NFR-001、AR-NFR-010、SHR-POLICY-003/004）
+
+Firebase Crashlyticsで致命的クラッシュとANRを起動時から自動収集する。stagingとproductionは各環境のFirebase Appへ送信し、debugビルドは試験による不要な報告を避けるため収集を無効にする。stagingの送信試験は試験用端末と専用のrelease相当ビルドで行う。Google Analytics、非致命的例外の手動記録、custom key、ユーザーID、Crashlytics独自ログは使用しない。
+
+障害レポートにはSDKが取得するスタックトレース、例外クラス・メッセージ、アプリ・端末情報、識別子が含まれる。登録データ、カテゴリ名、金額、換算レート、Firebase UID・IDトークン、招待token、共有APIの要求・応答本文を例外メッセージやcauseへ含めない。送信前に全例外経路を監査し、混入する経路があれば除去する。ローカル専用状態でもこの制約を適用する。
+
+通信がない間もユーザーの登録データと設定を保持し、Crashlyticsの送信失敗をアプリの起動・保存・共有操作の失敗に結び付けない。Crashlytics SDKが端末内に保持する未送信レポートは再接続後に送信され得るため、プライバシーポリシーとGoogle Play Data safetyへ自動送信の対象・目的・保存期間を反映する。productionでの送信開始前に公開内容との整合を確認する。
+
+Android Gradle Plugin 9.1.1、Google Services plugin 4.4.4、Firebase BoM 34.2.0の現行構成にCrashlytics SDKとGradle pluginを追加する。stagingReleaseとproductionReleaseはR8を使用するため、それぞれのmapping.txtをCrashlyticsへアップロードする。productionのmappingは既存のCI artifactにも14日間保存する。採用バージョンとプラグイン互換性は実装時点の公式資料で再確認する。参考: [導入手順](https://firebase.google.com/docs/crashlytics/android/get-started)、[収集情報](https://firebase.google.com/support/privacy/)、[難読化レポート](https://firebase.google.com/docs/crashlytics/android/get-deobfuscated-reports)（2026-11-03確認）。
+
 
 ## 7. 共有機能の処理方式
 

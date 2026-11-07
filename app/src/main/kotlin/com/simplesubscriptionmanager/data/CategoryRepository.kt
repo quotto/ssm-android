@@ -50,7 +50,7 @@ class CategoryRepository(
         onSuccess = { Result.success(it) },
         onFailure = { error ->
             if (error is SQLiteConstraintException) {
-                Result.failure(DuplicateCategoryNameException(error))
+                Result.failure(DuplicateCategoryNameException())
             } else {
                 Result.failure(error)
             }

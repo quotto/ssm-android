@@ -130,8 +130,8 @@ class UrlConnectionTransport(
             }
             val errorCode = if (status in 200..299) null else readErrorCode(connection)
             ApiHttpResponse(status, contentType, body, errorCode)
-        } catch (error: IOException) {
-            throw PresetApiException(ApiFailureKind.TRANSPORT, "Network request failed", error)
+        } catch (_: IOException) {
+            throw PresetApiException(ApiFailureKind.TRANSPORT, "Network request failed")
         } finally {
             connection.disconnect()
         }
@@ -217,8 +217,8 @@ class PresetApiClient(
             throw error
         } catch (error: PresetApiException) {
             throw error
-        } catch (error: Exception) {
-            throw PresetApiException(ApiFailureKind.AUTHENTICATION, "Authentication failed", error)
+        } catch (_: Exception) {
+            throw PresetApiException(ApiFailureKind.AUTHENTICATION, "Authentication failed")
         }
         if (token.isBlank() || token.any { it == '\r' || it == '\n' }) {
             throw PresetApiException(ApiFailureKind.AUTHENTICATION, "Authentication failed")
@@ -229,11 +229,11 @@ class PresetApiClient(
             throw error
         } catch (error: PresetApiException) {
             throw error
-        } catch (error: Exception) {
-            throw PresetApiException(ApiFailureKind.TRANSPORT, "Network request failed", error)
+        } catch (_: Exception) {
+            throw PresetApiException(ApiFailureKind.TRANSPORT, "Network request failed")
         }
         if (response.statusCode != HttpURLConnection.HTTP_OK) {
-            throw PresetApiException(ApiFailureKind.HTTP, "API request failed", null)
+            throw PresetApiException(ApiFailureKind.HTTP, "API request failed")
         }
         if (!isJsonContentType(response.contentType)) {
             throw PresetApiException(ApiFailureKind.INVALID_RESPONSE, "API response validation failed")
