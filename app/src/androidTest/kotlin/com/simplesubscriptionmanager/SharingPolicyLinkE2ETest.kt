@@ -47,11 +47,13 @@ class SharingPolicyLinkE2ETest {
         }
     }
 
+    // テスト仕様ID: 00007
     @Test
     fun sharingStartOpensConfiguredTermsInBrowser() {
         openAndVerifyPolicy(BuildConfig.SHARING_TERMS_URL, "利用規約", "1. 適用", "本利用規約は")
     }
 
+    // テスト仕様ID: 00008
     @Test
     fun sharingStartOpensConfiguredPrivacyPolicyInBrowser() {
         openAndVerifyPolicy(BuildConfig.SHARING_PRIVACY_URL, "プライバシーポリシー", "1. 基本方針", "プライバシーを尊重し")

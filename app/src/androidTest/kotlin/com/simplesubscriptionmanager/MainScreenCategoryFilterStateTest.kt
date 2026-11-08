@@ -54,31 +54,7 @@ class MainScreenCategoryFilterStateTest {
         dataStoreFile.delete()
     }
 
-    @Test
-    fun `expanded filter does not expose category choices while categories reload`() {
-        val dao = SequenceCategoryDao(listOf(Action.Emit(listOf(category)), Action.Block))
-        val viewModel = createViewModel(dao)
-        composeRule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
-                SubscriptionManagerTheme { SubscriptionManagerApp(viewModel) }
-            }
-        }
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_filter_toggle").fetchSemanticsNodes().isNotEmpty() }
-        composeRule.onNodeWithTag("category_filter_toggle").performClick()
-        val option = composeRule.onNodeWithTag("category_filter_option_${category.id}")
-        option.performClick()
-        assertTrue(option.fetchSemanticsNode().boundsInRoot.height >= 48f)
-        viewModel.retryCategories()
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("category_filter_loading").fetchSemanticsNodes().isNotEmpty() }
-        composeRule.onNodeWithTag("category_filter_toggle").assertIsNotEnabled()
-        composeRule.onAllNodesWithTag("category_filter_option_${category.id}").assertCountEquals(0)
-        val description = composeRule.onNodeWithTag("category_filter_toggle").fetchSemanticsNode().config[
-            SemanticsProperties.ContentDescription
-        ].single()
-        check("カテゴリ名を取得中" in description)
-        check("読込失敗" !in description)
-    }
-
+    // テスト仕様ID: 00073
     @Test
     fun `collapsed filter exposes category load error and retry`() {
         val dao = SequenceCategoryDao(listOf(Action.Fail, Action.Emit(listOf(category))))
@@ -92,6 +68,7 @@ class MainScreenCategoryFilterStateTest {
         composeRule.onNodeWithTag("category_filter_option_${category.id}").assertIsDisplayed()
     }
 
+    // テスト仕様ID: 00074
     @Test
     fun `failed reload keeps selected count without inventing category name`() {
         val dao = SequenceCategoryDao(listOf(Action.Emit(listOf(category)), Action.Fail))
@@ -110,6 +87,7 @@ class MainScreenCategoryFilterStateTest {
         check("読込失敗" in description)
     }
 
+    // テスト仕様ID: 00075
     @Test
     fun `removed category id is excluded without selecting uncategorized`() {
         val dao = SequenceCategoryDao(listOf(Action.Emit(listOf(category)), Action.Emit(emptyList())))

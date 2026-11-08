@@ -62,6 +62,7 @@ class ReleaseGateE2ETest {
         preferences.setExchangeRate(160)
     }
 
+    // テスト仕様ID: 00005
     @Test
     fun registrationEditingDisablingSearchingDeletingSummaryAndSettings() {
         composeRule.onNodeWithTag("list_heading").assertIsDisplayed()
@@ -103,6 +104,7 @@ class ReleaseGateE2ETest {
         }
     }
 
+    // テスト仕様ID: 00006
     @Test
     fun backupIsDisabledAndNoPersistentLogFileIsCreated() {
         val applicationInfo = context.applicationInfo

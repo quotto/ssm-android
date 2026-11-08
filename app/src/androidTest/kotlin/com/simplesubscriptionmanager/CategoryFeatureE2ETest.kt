@@ -86,6 +86,7 @@ class CategoryFeatureE2ETest {
         dataStoreFile.delete()
     }
 
+    // テスト仕様ID: 00001
     @Test
     fun addAssignEditAndDeleteCategoryUpdatesSubscriptionCard() {
         composeRule.onNodeWithTag("tab_category").performSemanticsAction(SemanticsActions.OnClick)
@@ -156,6 +157,7 @@ class CategoryFeatureE2ETest {
         assertCardCategoryColor("none")
     }
 
+    // テスト仕様ID: 00002
     @Test
     fun editOriginCanCreateCategoryAndReturnWithSelection() {
         composeRule.onNodeWithTag("tab_list").performSemanticsAction(SemanticsActions.OnClick)
@@ -177,6 +179,7 @@ class CategoryFeatureE2ETest {
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("編集起点サービス").fetchSemanticsNodes().isNotEmpty() }
     }
 
+    // テスト仕様ID: 00003
     @Test
     fun editOriginCategoryCreationCancelPreservesForm() {
         composeRule.onNodeWithTag("list_fab").performSemanticsAction(SemanticsActions.OnClick)
@@ -192,6 +195,7 @@ class CategoryFeatureE2ETest {
         composeRule.onNodeWithTag("amount").assertTextContains("250")
     }
 
+    // テスト仕様ID: 00004
     @Test
     fun presetManualCategoryChoiceSurvivesCategoryCreationRoundTrip() {
         insertPreset(
