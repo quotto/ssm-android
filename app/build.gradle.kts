@@ -195,13 +195,13 @@ android {
         managedDevices {
             localDevices {
                 create("pixelApi31") {
-                    device = "Pixel 2"
+                    device = "Pixel 6 Pro"
                     apiLevel = 31
                     systemImageSource = "aosp"
                     testedAbi = "x86_64"
                 }
                 create("pixelApi36") {
-                    device = "Pixel 2"
+                    device = "Pixel 9a"
                     apiLevel = 36
                     systemImageSource = "aosp"
                     testedAbi = "x86_64"
