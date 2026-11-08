@@ -106,8 +106,8 @@ jobs:
     env:
       FIREBASE_APP_ID_STAGING: ${{ vars.FIREBASE_APP_ID_STAGING }}
       API_BASE_URL: ${{ vars.API_BASE_URL || 'https://ssm-stg.wackwack.net' }}
-      SHARING_TERMS_URL: ${{ vars.SHARING_TERMS_URL || 'https://example.com/' }}
-      SHARING_PRIVACY_URL: ${{ vars.SHARING_PRIVACY_URL || 'https://example.com/' }}
+      SHARING_TERMS_URL: ${{ vars.SHARING_TERMS_URL || 'https://ssm-stg.wackwack.net/terms' }}
+      SHARING_PRIVACY_URL: ${{ vars.SHARING_PRIVACY_URL || 'https://ssm-stg.wackwack.net/privacy' }}
       SHARING_LINK_BASE_URL: ${{ vars.SHARING_LINK_BASE_URL || 'https://ssm-stg.wackwack.net' }}
     strategy:
       fail-fast: false
