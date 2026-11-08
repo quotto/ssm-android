@@ -3,10 +3,10 @@ package com.simplesubscriptionmanager
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -16,6 +16,8 @@ import com.simplesubscriptionmanager.data.AppDatabase
 import com.simplesubscriptionmanager.data.PreferencesRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -64,8 +66,10 @@ class PresetStagingE2ETest {
         composeRule.waitUntil(10_000) { nodes("preset_card_1password_families-annual") > 0 }
         composeRule.onNodeWithTag("preset_card_1password_families-annual").performClick()
 
-        composeRule.onNodeWithTag("service_name").assertTextContains("Families（年額）")
-        composeRule.onNodeWithTag("amount").assertTextContains("53.88")
+        composeRule.onNodeWithTag("service_name").assertTextEquals("1Password（Families（年額））")
+        val enteredAmount = composeRule.onNodeWithTag("amount").fetchSemanticsNode()
+            .config[SemanticsProperties.EditableText].text
+        assertEquals("53.88", enteredAmount)
         composeRule.onNodeWithTag("cycle_annual").assertIsSelected()
         composeRule.onNodeWithTag("currency_usd").assertIsSelected()
         val serviceName = composeRule.onNodeWithTag("service_name").fetchSemanticsNode()
@@ -73,7 +77,13 @@ class PresetStagingE2ETest {
         composeRule.onNodeWithTag("save_subscription").performClick()
         composeRule.waitUntil(10_000) { nodes("list_heading") > 0 }
         composeRule.onNodeWithTag("search_service").performTextInput(serviceName)
-        composeRule.onNodeWithText(serviceName).assertExists()
+        assertTrue(
+            "登録したサービスが一覧カードに表示されること",
+            composeRule.onAllNodesWithText(serviceName).fetchSemanticsNodes().any { node ->
+                runCatching { node.config[SemanticsProperties.TestTag] }
+                    .getOrNull()?.startsWith("subscription_card_") == true
+            },
+        )
     }
 
     private fun nodes(tag: String): Int = composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
