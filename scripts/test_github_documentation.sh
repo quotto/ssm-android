@@ -158,6 +158,12 @@ assert production["jobs"]["production-quality-gate"]["environment"]["name"] == "
 assert set(production["jobs"]["production-release"]["needs"]) == {"production-quality-gate", "staging-ui-tests"}
 ui_job = production["jobs"]["staging-ui-tests"]
 assert ui_job["continue-on-error"] is True
+assert ui_job["environment"]["name"] == "staging"
+assert ui_job["env"]["SHARING_TERMS_URL"]
+assert ui_job["env"]["SHARING_PRIVACY_URL"]
+assert ui_job["env"]["SHARING_LINK_BASE_URL"]
+restore_staging = next(step for step in ui_job["steps"] if step.get("name") == "Restore staging Firebase configuration without logging it")
+assert restore_staging["env"]["STAGING_GOOGLE_SERVICES_JSON_BASE64"] == "${{ vars.STAGING_GOOGLE_SERVICES_JSON_BASE64 }}"
 for required_job in ("production-quality-gate", "production-release"):
     assert "continue-on-error" not in production["jobs"][required_job]
 play_inputs = play_events["workflow_dispatch"]["inputs"]
