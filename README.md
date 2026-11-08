@@ -22,7 +22,7 @@ scripts/test_github_documentation.sh # CI/CD運用文書とDependabot設定
 mainへのpushでは、次の検証と成果物の作成を行います。
 
 - production環境のAPIベースURLとFirebase Android設定を使い、productionDebugの単体テストと静的検証を実行します。
-- staging環境のAPIとFirebase設定を使い、Pixel 2のAPI 31・36で同じstagingDebug端末テストを実行します。共有開始・クラウド削除とプリセットからの登録は、ステージングAPIへ接続して確認します。
+- staging環境のAPIとFirebase設定を使い、API 31のPixel 6 ProとAPI 36のPixel 9aで同じstagingDebug端末テストを実行します。共有開始・クラウド削除とプリセットからの登録は、ステージングAPIへ接続して確認します。
 - UIテストは非ブロッキングです。失敗時は警告を出し、診断artifactを14日間保存します。
 - 単体テスト・lint・環境検証・署名済みAAB生成が成功すると、productionReleaseのAABとコミット・ビルド番号・SHA-256を含むメタデータを14日間保存します。
 
