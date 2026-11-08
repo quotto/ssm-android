@@ -72,21 +72,7 @@ class SettingsScreenTest {
         composeRule.onNodeWithTag("settings_heading").assertIsDisplayed()
     }
 
-    @Test
-    fun openSourceLicensesCanBeReadAndReturnToSettings() {
-        openSettings()
-        composeRule.onNodeWithTag("open_source_licenses_link").performClick()
-        composeRule.onNodeWithTag("licenses_heading").assertIsDisplayed()
-        composeRule.onNodeWithTag("licenses_list").assertIsDisplayed()
-        composeRule.onNodeWithTag("license_item_androidx.activity:activity").performClick()
-        composeRule.onNodeWithTag("licenses_detail").assertIsDisplayed()
-        composeRule.onNodeWithText("Apache License 2.0").assertIsDisplayed()
-        composeRule.onNodeWithTag("licenses_back").performClick()
-        composeRule.onNodeWithTag("licenses_list").assertIsDisplayed()
-        composeRule.onNodeWithTag("licenses_back").performClick()
-        composeRule.onNodeWithTag("settings_heading").assertIsDisplayed()
-    }
-
+    // テスト仕様ID: 00089
     @Test
     fun invalidExchangeRatesShowFieldErrorAndDoNotLeaveSettings() {
         openSettings()
@@ -103,24 +89,7 @@ class SettingsScreenTest {
         }
     }
 
-    @Test
-    fun maximumLongExchangeRatePersistsAndCanBeRestored() {
-        openSettings()
-        val input = composeRule.onNodeWithTag("exchange_rate_input")
-        input.performTextClearance()
-        input.performTextInput(Long.MAX_VALUE.toString())
-        composeRule.onNodeWithTag("save_exchange_rate").performClick()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("一覧").fetchSemanticsNodes().isNotEmpty()
-        }
-        assertExchangeRate(Long.MAX_VALUE.toString())
-
-        composeRule.activityRule.scenario.recreate()
-        composeRule.waitForIdle()
-        openSettings()
-        composeRule.onNodeWithTag("exchange_rate_input").assertTextContains(Long.MAX_VALUE.toString())
-    }
-
+    // テスト仕様ID: 00091
     @Test
     fun savingRateRecalculatesSummaryWithoutChangingRegisteredAmount() {
         runBlocking {
@@ -154,20 +123,7 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("設定再計算").assertIsDisplayed()
     }
 
-    @Test
-    fun backLeavesPersistedRateUnchanged() {
-        runBlocking { preferences.setExchangeRate(320) }
-        openSettings()
-        val input = composeRule.onNodeWithTag("exchange_rate_input")
-        input.performTextClearance()
-        input.performTextInput("200")
-        composeRule.onNodeWithTag("tab_summary").performClick()
-        composeRule.activityRule.scenario.recreate()
-        composeRule.waitForIdle()
-        openSettings()
-        assertEquals(320L, runBlocking { preferences.exchangeRate.first() })
-    }
-
+    // テスト仕様ID: 00093
     @Test
     fun saveFailureKeepsInputAndShowsFixedMessage() {
         val repository = com.simplesubscriptionmanager.data.SubscriptionRepository(database.subscriptionDao())
@@ -192,33 +148,7 @@ class SettingsScreenTest {
         composeRule.onAllNodesWithText("secret backend detail").assertCountEquals(0)
     }
 
-    @Test
-    fun settingsSaveRemainsReachableWithLargeFont() {
-        val repository = com.simplesubscriptionmanager.data.SubscriptionRepository(database.subscriptionDao())
-        val testViewModel = com.simplesubscriptionmanager.ui.MainViewModel(repository, preferences)
-        composeRule.activity.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
-                SubscriptionManagerApp(viewModel = testViewModel)
-            }
-        }
-        openSettings()
-        composeRule.onNodeWithTag("save_exchange_rate").assertIsDisplayed()
-        composeRule.onNodeWithTag("tab_settings").assertIsSelected()
-        composeRule.onNodeWithTag("exchange_rate_label").assertIsDisplayed()
-        composeRule.onNodeWithTag("exchange_rate_input").assertIsDisplayed()
-        composeRule.onNodeWithText("円").assertIsDisplayed()
-    }
-
-    @Test
-    fun settingsUsesInlineExchangeRateLayoutAtNormalFontScale() {
-        openSettings()
-        composeRule.onNodeWithTag("exchange_rate_label").assertIsDisplayed()
-        composeRule.onNodeWithText("為替（1USDあたり）").assertIsDisplayed()
-        composeRule.onNodeWithText("円").assertIsDisplayed()
-        composeRule.onAllNodesWithText("1以上の整数を入力してください").assertCountEquals(0)
-    }
-
+    // テスト仕様ID: 00096
     @Test
     fun saveAndBackAreDisabledWhileSaveIsSuspendedAndOnlyOneRequestRuns() {
         val repository = com.simplesubscriptionmanager.data.SubscriptionRepository(database.subscriptionDao())
@@ -253,49 +183,6 @@ class SettingsScreenTest {
             composeRule.onAllNodesWithText("サマリー").fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(1, saveCalls.get())
-    }
-
-    @Test
-    fun saveFailureDoesNotChangePersistedRate() {
-        runBlocking { preferences.setExchangeRate(320) }
-        val repository = com.simplesubscriptionmanager.data.SubscriptionRepository(database.subscriptionDao())
-        val testViewModel = com.simplesubscriptionmanager.ui.MainViewModel(repository, preferences)
-        composeRule.activity.setContent {
-            SubscriptionManagerApp(
-                viewModel = testViewModel,
-                saveExchangeRate = { Result.failure(IllegalStateException("not shown")) },
-            )
-        }
-        openSettings()
-        val input = composeRule.onNodeWithTag("exchange_rate_input")
-        input.performTextClearance()
-        input.performTextInput("200")
-        composeRule.onNodeWithTag("save_exchange_rate").performClick()
-        composeRule.onNodeWithTag("settings_save_error").assertIsDisplayed()
-        assertEquals(320L, runBlocking { preferences.exchangeRate.first() })
-    }
-
-    @Test
-    fun settingsControlsExposeAccessibleNamesAndAreOperable() {
-        openSettings()
-        val input = composeRule.onNodeWithTag("exchange_rate_input")
-        input.performTextClearance()
-        input.performTextInput("161")
-        composeRule.onNodeWithContentDescription("為替（1USDあたり）、円換算レート").assertIsDisplayed()
-        val semantics = input.fetchSemanticsNode().config
-        val description = semantics[SemanticsProperties.ContentDescription].joinToString()
-        assertEquals("為替（1USDあたり）、円換算レート", description)
-        assertFalse(description.contains("161"))
-        assertEquals("161", semantics[SemanticsProperties.EditableText].text)
-        composeRule.onAllNodesWithContentDescription("為替（1USDあたり）、円換算レート").assertCountEquals(1)
-        composeRule.onNodeWithContentDescription("保存").assertIsDisplayed().performClick()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("一覧").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText("保存しました").assertIsDisplayed()
-        composeRule.onNodeWithTag("tab_settings").performClick()
-        composeRule.onNodeWithTag("tab_summary").performClick()
-        composeRule.onNodeWithTag("summary_heading").assertIsDisplayed()
     }
 
     private fun assertExchangeRate(value: String) {

@@ -97,14 +97,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  production-ui-tests:
+  staging-ui-tests:
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment:
-      name: production
+      name: staging
     env:
-      API_BASE_URL: ${{ vars.API_BASE_URL }}
+      FIREBASE_APP_ID_STAGING: ${{ vars.FIREBASE_APP_ID_STAGING }}
+      API_BASE_URL: ${{ vars.API_BASE_URL || 'https://ssm-stg.wackwack.net' }}
       SHARING_TERMS_URL: ${{ vars.SHARING_TERMS_URL }}
       SHARING_PRIVACY_URL: ${{ vars.SHARING_PRIVACY_URL }}
       SHARING_LINK_BASE_URL: ${{ vars.SHARING_LINK_BASE_URL }}
@@ -113,10 +114,10 @@ jobs:
       matrix:
         include:
           - api-level: 31
-            gradle-task: pixelApi31ProductionDebugAndroidTest
+            gradle-task: pixelApi31StagingDebugAndroidTest
           - api-level: 36
-            gradle-task: pixelApi36ProductionDebugAndroidTest
-    name: production-ui-api-${{ matrix.api-level }}
+            gradle-task: pixelApi36StagingDebugAndroidTest
+    name: staging-ui-api-${{ matrix.api-level }}
     steps:
       - name: Check out the pushed revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -147,22 +148,22 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
 
-      - name: Restore production Firebase configuration without logging it
+      - name: Restore staging Firebase configuration without logging it
         env:
-          PRODUCTION_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.PRODUCTION_GOOGLE_SERVICES_JSON_BASE64 }}
+          STAGING_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.STAGING_GOOGLE_SERVICES_JSON_BASE64 }}
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$PRODUCTION_GOOGLE_SERVICES_JSON_BASE64"
-          mkdir -p app/src/production
-          printf '%s' "$PRODUCTION_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/src/production/google-services.json
-          chmod 600 app/src/production/google-services.json
-          test -s app/src/production/google-services.json
+          test -n "$STAGING_GOOGLE_SERVICES_JSON_BASE64"
+          mkdir -p app/src/staging
+          printf '%s' "$STAGING_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/src/staging/google-services.json
+          chmod 600 app/src/staging/google-services.json
+          test -s app/src/staging/google-services.json
           jq -e \
-            --arg expected_package "com.simplesubscriptionmanager" \
-            --arg expected_app_id "$FIREBASE_APP_ID_PRODUCTION" \
+            --arg expected_package "com.simplesubscriptionmanager.staging" \
+            --arg expected_app_id "$FIREBASE_APP_ID_STAGING" \
             'any(.client[]?; .client_info.android_client_info.package_name == $expected_package and .client_info.mobilesdk_app_id == $expected_app_id)' \
-            app/src/production/google-services.json > /dev/null
+            app/src/staging/google-services.json > /dev/null
 
       - name: Install GMD API ${{ matrix.api-level }} software image
         shell: bash
@@ -192,20 +193,20 @@ jobs:
 
       - name: Run Pixel API ${{ matrix.api-level }} GMD with software rendering
         id: device-tests
-        run: ./gradlew ${{ matrix.gradle-task }} --info --no-daemon --stacktrace -PproductionGate=true -Pcoverage=true -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+        run: ./gradlew ${{ matrix.gradle-task }} --info --no-daemon --stacktrace -Pcoverage=true -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
 
       - name: Generate API ${{ matrix.api-level }} androidTest coverage
         if: ${{ !cancelled() && (steps.device-tests.outcome == 'success' || steps.device-tests.outcome == 'failure') }}
         continue-on-error: true
         # 両GMDタスクを除外し、このジョブが回収した計測データだけから生成する。
-        run: ./gradlew createManagedDeviceProductionDebugAndroidTestCoverageReport -x pixelApi31ProductionDebugAndroidTest -x pixelApi36ProductionDebugAndroidTest --no-daemon --stacktrace -PproductionGate=true -Pcoverage=true
+        run: ./gradlew createManagedDeviceStagingDebugAndroidTestCoverageReport -x pixelApi31StagingDebugAndroidTest -x pixelApi36StagingDebugAndroidTest --no-daemon --stacktrace -Pcoverage=true
 
       - name: Upload API ${{ matrix.api-level }} androidTest coverage for 14 days
         continue-on-error: true
         if: ${{ !cancelled() && (steps.device-tests.outcome == 'success' || steps.device-tests.outcome == 'failure') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: production-androidTest-coverage-api-${{ matrix.api-level }}-${{ github.run_id }}
+          name: staging-androidTest-coverage-api-${{ matrix.api-level }}-${{ github.run_id }}
           path: |
             app/build/reports/coverage/
             app/build/outputs/managed_device_code_coverage/
@@ -228,13 +229,13 @@ jobs:
         if: failure()
         shell: bash
         run: |
-          echo "::warning::API ${{ matrix.api-level }} UI tests failed, but the production E2E job is non-blocking."
-          echo "API ${{ matrix.api-level }} UI tests failed. The production E2E job is non-blocking; review retained diagnostics before Play distribution." >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::API ${{ matrix.api-level }} staging UI tests failed; this job is non-blocking."
+          echo "API ${{ matrix.api-level }} staging UI tests failed; review retained diagnostics before Play distribution." >> "$GITHUB_STEP_SUMMARY"
 
   production-release:
     needs:
       - production-quality-gate
-      - production-ui-tests
+      - staging-ui-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:

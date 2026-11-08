@@ -155,8 +155,8 @@ assert "push" in production_events and "workflow_dispatch" in production_events
 assert production_events["push"]["branches"] == ["main"]
 assert production_events["workflow_dispatch"] is None
 assert production["jobs"]["production-quality-gate"]["environment"]["name"] == "production"
-assert set(production["jobs"]["production-release"]["needs"]) == {"production-quality-gate", "production-ui-tests"}
-ui_job = production["jobs"]["production-ui-tests"]
+assert set(production["jobs"]["production-release"]["needs"]) == {"production-quality-gate", "staging-ui-tests"}
+ui_job = production["jobs"]["staging-ui-tests"]
 assert ui_job["continue-on-error"] is True
 for required_job in ("production-quality-gate", "production-release"):
     assert "continue-on-error" not in production["jobs"][required_job]

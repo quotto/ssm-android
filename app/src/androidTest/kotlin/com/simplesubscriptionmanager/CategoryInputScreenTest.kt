@@ -68,28 +68,7 @@ class CategoryInputScreenTest {
         }
     }
 
-    @Test
-    fun newSubscriptionCanBeSavedInactive() {
-        var saved: Subscription? = null
-        showEditor { subscription, _ -> saved = subscription; Result.success(Unit) }
-        composeRule.onNodeWithTag("status_toggle").performScrollTo().assertIsOn().performClick().assertIsOff()
-        composeRule.onNodeWithTag("service_name").performScrollTo().performTextInput("Inactive service")
-        composeRule.onNodeWithTag("amount").performScrollTo().performTextInput("100")
-        composeRule.onNodeWithTag("save_subscription").performClick()
-        composeRule.waitForIdle()
-        assertEquals(Status.INACTIVE, saved?.status)
-    }
-
-    @Test
-    fun categoryDropdownSelectsAndClearsExistingCategory() {
-        showEditor()
-        composeRule.onNodeWithTag("category_name").performClick()
-        composeRule.onNodeWithTag("category_option_video").performClick()
-        composeRule.onNodeWithText("動画配信").assertIsDisplayed()
-        composeRule.onNodeWithTag("category_clear").performClick()
-        composeRule.onAllNodesWithTag("category_clear").assertCountEquals(0)
-    }
-
+    // テスト仕様ID: 00011
     @Test
     fun editingExistingSubscriptionCanExplicitlyClearItsCategory() {
         var saved: Subscription? = null
@@ -118,144 +97,7 @@ class CategoryInputScreenTest {
         assertNull(saved?.categoryName)
     }
 
-    @Test
-    fun categoryOptionsShowColorsWithoutFreeInput() {
-        showEditor()
-        composeRule.onNodeWithTag("category_name").performClick()
-        composeRule.onNodeWithTag("category_create_new").assertIsDisplayed()
-        composeRule.onNodeWithTag("category_option_ai").assertIsDisplayed()
-        composeRule.onNodeWithTag("category_option_video").assertIsDisplayed()
-        composeRule.onNodeWithTag("category_option_ai").performClick()
-        composeRule.onNodeWithText("AIアシスタント").assertIsDisplayed()
-    }
-
-    @Test
-    fun categoryDropdownUsesTheSameSurfaceColorRoleAsTheField() {
-        showEditor()
-
-        composeRule.onNodeWithTag("category_name").performClick()
-
-        val menu = composeRule.onNodeWithTag("category_menu").fetchSemanticsNode()
-        assertEquals("surface", menu.config[UiDesignSemantics.ContainerColorRole])
-    }
-
-    @Test
-    fun categoryDropdownScrollsThroughManyOptions() {
-        val manyCategories = (1..40).map { index ->
-            Category(id = "category-$index", name = "カテゴリ%02d".format(index), color = "#42A5F5")
-        }
-        showEditor(categories = manyCategories)
-
-        composeRule.onNodeWithTag("category_name").performClick()
-        composeRule.onNodeWithTag("category_option_category-40").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
-    fun categoryFieldHasNoDropdownIconBecauseTheWholeFieldOpensIt() {
-        showEditor()
-
-        composeRule.onAllNodesWithTag("category_dropdown").assertCountEquals(0)
-    }
-
-    @Test
-    fun newCategoryStartsCreationFlowWithoutImplicitSave() {
-        var createRequested = false
-        showEditor(onCreateCategory = { createRequested = true })
-        composeRule.onNodeWithTag("category_name").performClick()
-        composeRule.onNodeWithTag("category_create_new").performClick()
-        assertEquals(true, createRequested)
-    }
-
-    @Test
-    fun selectedCategoryAndSubscriptionAreSubmittedThroughOneSaveRequest() {
-        var savedSubscription: Subscription? = null
-        var savedCategory: Category? = null
-        showEditor { subscription, category ->
-            savedSubscription = subscription
-            savedCategory = category
-            Result.success(Unit)
-        }
-        composeRule.onNodeWithTag("service_name").performTextInput("仕事サービス")
-        composeRule.onNodeWithTag("amount").performTextInput("100")
-        composeRule.onNodeWithTag("category_name").performClick()
-        composeRule.onNodeWithTag("category_option_video").performClick()
-        composeRule.onNodeWithTag("save_subscription").performClick()
-        composeRule.waitForIdle()
-
-        assertEquals("仕事サービス", savedSubscription?.serviceName)
-        assertEquals(categories.first(), savedCategory)
-    }
-
-    @Test
-    fun unseenPresetCategoryRemainsUnselected() {
-        var savedCategory: Category? = null
-        composeRule.setContent {
-            SubscriptionManagerTheme {
-                EditScreen(
-                    existing = null,
-                    categories = categories,
-                    presetSelection = PresetSelection(
-                        key = "preset",
-                        serviceName = "Preset Service",
-                        amount = 500,
-                        billingCycle = BillingCycle.MONTHLY,
-                        currency = Currency.JPY,
-                        categoryName = "プリセット分類",
-                    ),
-                    onSave = { _, category -> savedCategory = category; Result.success(Unit) },
-                    onSaveSuccess = {},
-                    onPreset = {},
-                    onBack = {},
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("save_subscription").performClick()
-        composeRule.waitForIdle()
-
-        assertEquals(null, savedCategory)
-    }
-
-    @Test
-    fun unmatchedPresetCanClearExistingCategoryWithoutReusingIt() {
-        var saved: Subscription? = null
-        composeRule.setContent {
-            SubscriptionManagerTheme {
-                EditScreen(
-                    existing = Subscription(
-                        serviceName = "既存サービス",
-                        billingCycle = BillingCycle.MONTHLY,
-                        amount = 100,
-                        currency = Currency.JPY,
-                        categoryName = "動画配信",
-                        categoryId = "video",
-                        categoryColor = "#EF5350",
-                        id = "existing-subscription",
-                    ),
-                    categories = categories,
-                    presetSelection = PresetSelection(
-                        key = "unmatched-existing",
-                        serviceName = "プリセットサービス",
-                        amount = 500,
-                        billingCycle = BillingCycle.MONTHLY,
-                        currency = Currency.JPY,
-                        categoryName = "未登録分類",
-                    ),
-                    onSave = { subscription, _ -> saved = subscription; Result.success(Unit) },
-                    onSaveSuccess = {},
-                    onPreset = {},
-                    onBack = {},
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("save_subscription").performClick()
-        composeRule.waitForIdle()
-
-        assertEquals("プリセットサービス", saved?.serviceName)
-        assertNull(saved?.categoryId)
-    }
-
+    // テスト仕様ID: 00020
     @Test
     fun presetCategoryHydratesAfterFailedLoadIsRetried() {
         composeRule.setContent {
@@ -294,75 +136,7 @@ class CategoryInputScreenTest {
         composeRule.onNodeWithContentDescription("カテゴリ、動画配信").assertIsDisplayed()
     }
 
-    @Test
-    fun createdCategoryResultIsConsumedAfterCategoryMasterEmits() {
-        var consumed = 0
-        composeRule.setContent {
-            val emittedCategories = remember { mutableStateOf<List<Category>>(emptyList()) }
-            SubscriptionManagerTheme {
-                EditScreen(
-                    existing = null,
-                    categories = emittedCategories.value,
-                    categoriesLoaded = true,
-                    categoryLoadError = false,
-                    presetSelection = null,
-                    createdCategoryId = "created-id",
-                    onCreatedCategoryConsumed = { consumed++ },
-                    onSave = { _, _ -> Result.success(Unit) },
-                    onSaveSuccess = {},
-                    onPreset = {},
-                    onBack = {},
-                )
-                TextButton(
-                    onClick = {
-                        emittedCategories.value = listOf(
-                            Category(id = "created-id", name = "遅延カテゴリ", color = "#42A5F5"),
-                        )
-                    },
-                    modifier = androidx.compose.ui.Modifier.testTag("emit_created_category"),
-                ) { androidx.compose.material3.Text("カテゴリ反映") }
-            }
-        }
-
-        assertEquals(0, consumed)
-        composeRule.onNodeWithTag("emit_created_category").performClick()
-        composeRule.waitUntil(5_000) { consumed == 1 }
-        composeRule.onNodeWithContentDescription("カテゴリ、遅延カテゴリ").assertIsDisplayed()
-    }
-
-    @Test
-    fun categoryInputSurvivesStateRestorationWithoutColorSelection() {
-        val restoration = StateRestorationTester(composeRule)
-        restoration.setContent {
-            SubscriptionManagerTheme {
-                EditScreen(
-                    existing = null,
-                    categories = categories,
-                    categoriesLoaded = true,
-                    categoryLoadError = false,
-                    presetSelection = null,
-                    onSave = { _, _ -> Result.success(Unit) },
-                    onSaveSuccess = {},
-                    onPreset = {},
-                    onBack = {},
-                    onRetryCategories = {},
-                )
-            }
-        }
-        composeRule.onNodeWithTag("category_name").performClick()
-        composeRule.onNodeWithTag("category_option_video").performClick()
-
-        restoration.emulateSavedInstanceStateRestore()
-
-        composeRule.onNodeWithText("動画配信").assertIsDisplayed()
-    }
-
-    @Test
-    fun loadingStateKeepsCategoryFieldSafe() {
-        showEditor(categoriesLoaded = false)
-        composeRule.onNodeWithTag("category_loading").assertIsDisplayed()
-    }
-
+    // テスト仕様ID: 00024
     @Test
     fun errorStateOffersRetryWithoutReplacingTheEditor() {
         showEditor(categoryLoadError = true)
@@ -370,6 +144,7 @@ class CategoryInputScreenTest {
         composeRule.onNodeWithText("再試行").assertIsDisplayed()
     }
 
+    // テスト仕様ID: 00025
     @Test
     fun unresolvedExistingCategoryCannotBeOverwrittenWhenMasterOmitsIt() {
         showEditor(

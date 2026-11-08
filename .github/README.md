@@ -8,10 +8,10 @@
 | --- | --- | --- | --- |
 | `android-pr.yml` | `main` を対象とする同一リポジトリ PR の作成・更新・Ready for review | staging の unit test、lint、release APK 作成、追跡用 metadata/SHA-256 と承認済み Firebase CLI lock 付き成果物保存 | `contents: read`、staging APK と検証情報を14日保存。fork PR にはジョブを実行せず、Secrets は渡さない |
 | `android-staging-distribute.yml` | `main` 宛の同一リポジトリ PR 作成・更新・再開・Ready for review | 対象PRの品質ゲート成功を待ち、run の成果物・PR provenance・署名・APK identity を検証し、Firebase App Distribution へ配布 | `actions: read`、`pull-requests: read`、`staging` 環境。配布対象は検証済み成果物のみ |
-| `android-production.yml` | `main` への push、または手動実行 | production の unit/lint、Pixel API 31/36 の GMD UI テスト、成功後の署名済み production AAB と mapping/native symbols 作成 | `contents: read`、production 環境、AABとmapping/native symbolsのartifactおよび失敗診断を14日保存。E2E失敗は常時非ブロッキングで警告・診断を残す |
+| `android-production.yml` | `main` への push、または手動実行 | production の unit/lint、staging の Pixel API 31/36 GMD UI テスト、成功後の署名済み production AAB と mapping/native symbols 作成 | `contents: read`、production 環境、AABとmapping/native symbolsのartifactおよび失敗診断を14日保存。E2E失敗は常時非ブロッキングで警告・診断を残す |
 | `android-play-internal.yml` | `main` 上の `workflow_dispatch` のみ | 明示した品質ゲートrun IDとversionCodeの run・成果物・provenance・SHA-256・AAB実体を検証し、内部テストへ配布 | `actions: read`、`contents: read`、production 環境、配布実績を90日保存、同時実行をキャンセルしない |
 
-production 品質ゲートのAPI 31/36 GMD E2Eは常時非ブロッキングです。失敗時もジョブは警告付きで完了し、失敗診断artifactとrun summaryを保存したうえで、unit/lintと署名済みAABの必須ゲートが成功していれば成果物を作成します。Play配布用AAB artifactには従来どおりAAB、metadata、SHA-256だけを保存し、R8 mappingとnative debug symbolsは `production-debug-symbols-<run_id>` artifactへ分けて14日保存します。native debug symbolsのZIPが生成されない場合は、状態ファイルとrun summaryに記録してmappingとAABの保存を続けます。R8の難読化はproductionReleaseだけに適用します。手動配布は品質ゲートのAAB成果物を再ビルドせず、その成果物だけを検証して使用します。全ての外部 Action は完全な commit SHA で固定します。
+main 品質ゲートのstaging API 31/36 GMD E2Eは常時非ブロッキングです。失敗時もジョブは警告付きで完了し、失敗診断artifactとrun summaryを保存したうえで、unit/lintと署名済みAABの必須ゲートが成功していれば成果物を作成します。Play配布用AAB artifactには従来どおりAAB、metadata、SHA-256だけを保存し、R8 mappingとnative debug symbolsは `production-debug-symbols-<run_id>` artifactへ分けて14日保存します。native debug symbolsのZIPが生成されない場合は、状態ファイルとrun summaryに記録してmappingとAABの保存を続けます。R8の難読化はproductionReleaseだけに適用します。手動配布は品質ゲートのAAB成果物を再ビルドせず、その成果物だけを検証して使用します。全ての外部 Action は完全な commit SHA で固定します。
 
 同一PRの新しい実行を優先するため `android-pr.yml` だけ `cancel-in-progress: true` とし、成果物の検証・配布を行う `android-staging-distribute.yml`、`android-production.yml`、`android-play-internal.yml` は全て `false` です。
 
@@ -61,7 +61,7 @@ Secrets は必要な step の `env` または Action 入力にだけ渡します
 
 CI の production 品質ゲートは workflow 内で次の構成を実行します。
 
-1. production unit test と lint、および software rendering の Pixel API 31、API 36 GMD UI テストを別runnerで並列実行する。
+1. production unit test と lint、および stagingDebug を使う software rendering の Pixel API 31、API 36 GMD UI テストを別runnerで並列実行する。
 2. unit/lintが成功すれば、E2Eの成否にかかわらず署名済み production AAB、metadata、SHA-256 と productionRelease の mapping/native symbols を作成し、それぞれのartifactを14日保存する。native symbolsのZIP生成には `mergeProductionReleaseNativeDebugMetadata` も明示実行する。ZIPが生成されない場合は状態をartifactとrun summaryに残して、AABとmappingの保存を続ける。E2E失敗時は警告、run summary、失敗診断artifactを残す。
 
 Crashlytics Gradle pluginはFirebase設定があるproductionReleaseビルドのR8 mappingをFirebaseへアップロードする。CIで保存する`mapping.txt`は別途の監査・再確認用で、アップロードの代替ではない。`-PskipGoogleServices`はGoogle ServicesとCrashlytics Gradle pluginを適用しないため、これを付けたローカルビルドではSDKの実送信とmappingアップロードを確認できない。stagingで合成クラッシュと送信内容を確認し、プライバシーポリシーとPlay Data safetyを整合させてからproduction配布へ進む。
@@ -107,7 +107,7 @@ CIでは `-Pcoverage=true` を指定し、debugのunitテストとandroidTestを
 | --- | --- | --- |
 | Android PR | stagingDebug unit | `staging-unit-coverage-<run_id>` |
 | production品質ゲート | productionDebug unit | `production-unit-coverage-<run_id>` |
-| production UI API 31 / 36 | 各APIのproductionDebug androidTest | `production-androidTest-coverage-api-<api>-<run_id>` |
+| staging UI API 31 / 36 | 各APIのstagingDebug androidTest | `staging-androidTest-coverage-api-<api>-<run_id>` |
 
 レポートは `app/build/reports/coverage/` に生成されます。Artifactには計測の元データ（unitの `.exec`、androidTestの `.ec`）も含めます。テスト失敗時も回収できたデータからレポート生成を試みますが、その場合の値は完了した試験分の部分的な計測です。データ未回収・レポート生成失敗時は警告とステップの失敗結果を確認してください。未計測を0%とは扱いません。カバレッジの生成・アップロードは非ブロッキングで、カバレッジ率の閾値は設けません。
 
@@ -117,7 +117,7 @@ CIでは `-Pcoverage=true` を指定し、debugのunitテストとandroidTestを
 ./gradlew -Pcoverage=true createStagingDebugUnitTestCoverageReport
 ```
 
-GMDのandroidTestレポートは、`-Pcoverage=true` 付きの端末試験後に `createManagedDeviceProductionDebugAndroidTestCoverageReport -x pixelApi31ProductionDebugAndroidTest -x pixelApi36ProductionDebugAndroidTest -Pcoverage=true` で生成できます。接続済み端末の試験は、`createProductionDebugAndroidTestCoverageReport -x connectedProductionDebugAndroidTest -Pcoverage=true` を使用します。端末の準備と環境設定は通常の端末試験と同じです。
+GMDのandroidTestレポートは、`-Pcoverage=true` 付きの端末試験後に `createManagedDeviceStagingDebugAndroidTestCoverageReport -x pixelApi31StagingDebugAndroidTest -x pixelApi36StagingDebugAndroidTest -Pcoverage=true` で生成できます。接続済み端末の試験は、`createStagingDebugAndroidTestCoverageReport -x connectedStagingDebugAndroidTest -Pcoverage=true` を使用します。端末の準備と環境設定は通常の端末試験と同じです。
 
 ## 共有開始画面の実環境ポリシーリンクE2E（#84）
 
@@ -153,7 +153,7 @@ adb -s <起動済み端末のシリアル> install -r app/build/outputs/apk/stag
 ### Production 品質ゲート
 
 1. main へ変更を push します。手動実行する場合も main の ref から起動します。
-2. production Environment の保護承認後、unit/lintとAPI 31/36 GMDが並列実行され、すべて完了することを確認します。
+2. production と staging Environment の保護承認後、unit/lintとstaging API 31/36 GMDが並列実行され、すべて完了することを確認します。
 3. API 31/36のE2Eが失敗しても品質ゲートは警告付きで継続します。失敗診断とrun summaryを確認し、unit test、lintおよび署名の失敗とは分けて対応します。
 4. AABとmetadata/SHA-256を含む `production-release-<run_id>`、mappingとnative symbolsを含む `production-debug-symbols-<run_id>` がrunに紐付いて保存されることを確認します。各artifactと失敗診断は14日保存されます。失敗時は診断artifactと最初の失敗stepを確認します。
 
@@ -178,7 +178,7 @@ adb -s <起動済み端末のシリアル> install -r app/build/outputs/apk/stag
 
 ## FTL の判断基準
 
-Firebase Test Lab（FTL）は通常の代替ではありません。GMD がホスト容量、emulator 起動、system image の問題で実行不能な場合、またはクラウド実機での再現確認が必要な場合に限り、同じ production build の診断補完として使用します。E2E失敗は非ブロッキングですが、FTLが成功してもGMDの失敗を成功へ読み替えず、原因切り分けの補助情報として扱います。
+Firebase Test Lab（FTL）は通常の代替ではありません。GMD がホスト容量、emulator 起動、system image の問題で実行不能な場合、またはクラウド実機での再現確認が必要な場合に限り、同じ staging build の診断補完として使用します。E2E失敗は非ブロッキングですが、FTLが成功してもGMDの失敗を成功へ読み替えず、原因切り分けの補助情報として扱います。
 
 ## 依存更新
 

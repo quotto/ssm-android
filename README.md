@@ -10,11 +10,21 @@ Kotlin、Jetpack Compose、Material 3、Navigation Compose、ViewModel、Roomお
 scripts/test_github_documentation.sh # CI/CD運用文書とDependabot設定
 ```
 
+画面・UIテストの一覧は[テスト仕様書](docs/tests/e2e-specification.yaml)で管理します。対象は`app/src/androidTest/kotlin/com/simplesubscriptionmanager/`直下のテストで、`data/`・`network/`・`sync/`の統合テストは含みません。
+
+- 新しい対象テストを追加するときは、仕様書のルート配列に未使用の5桁`id`、日本語の`case`、実際に遷移する順の画面IDを記した`displayFlows`を追加し、対応する`@Test`の直前に同じIDを`// テスト仕様ID: 00138`のように記載します。画面IDは[画面定義書](docs/page-specification.md)を参照し、画面遷移がないテストは`displayFlows: []`とします。
+- 既存テストの操作・期待結果・画面遷移を変えたときは、対応する`case`・`displayFlows`も同じ変更で更新します。テストを削除するときは対応する仕様も削除し、他のIDは振り直しません。
+
 ステージング環境のFirebase/API設定は、端末試験環境へ別途配置し、バージョン管理対象外とします。Android Auto Backupおよび端末間転送はManifestとデータ抽出ルールで無効化しています。
 
 ## main本番品質ゲート
 
-mainへのpushでは、保護されたproduction環境のAPIベースURLとFirebase Android設定を事前検証したうえで、Gradle Managed DevicesのPixel 2（API 31、API 36）をソフトウェア描画で起動し、productionDebugの単体・静的検証およびUIテストを実行します。UIテストは常時非ブロッキングで、失敗時も警告と診断artifactを14日間保存します。unit/lint、環境検証、署名済みAAB生成の必須ゲートが成功すれば、productionReleaseのAABとコミット・ビルド番号・SHA-256を含むメタデータを14日間保存します。
+mainへのpushでは、次の検証と成果物の作成を行います。
+
+- production環境のAPIベースURLとFirebase Android設定を使い、productionDebugの単体テストと静的検証を実行します。
+- staging環境のAPIとFirebase設定を使い、Pixel 2のAPI 31・36で同じstagingDebug端末テストを実行します。共有開始・クラウド削除とプリセットからの登録は、ステージングAPIへ接続して確認します。
+- UIテストは非ブロッキングです。失敗時は警告を出し、診断artifactを14日間保存します。
+- 単体テスト・lint・環境検証・署名済みAAB生成が成功すると、productionReleaseのAABとコミット・ビルド番号・SHA-256を含むメタデータを14日間保存します。
 
 Firebase Test Lab（FTL）は通常の代替実行環境ではありません。GMDがホストの容量・エミュレータ起動・対象システムイメージの問題で実行不能な場合、またはクラウド実機での再現確認が必要な場合に限り、同一のproductionビルドを用いた診断補完として実施します。E2E失敗は非ブロッキングですが、FTLが成功してもGMDの失敗を成功へ読み替えず、原因切り分けの補助情報として扱います。
 
