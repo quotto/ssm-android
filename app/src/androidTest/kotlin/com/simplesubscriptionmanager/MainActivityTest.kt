@@ -35,7 +35,9 @@ import androidx.compose.ui.unit.Density
 import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.graphics.Rect
+import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import android.content.Context
 import com.simplesubscriptionmanager.data.AppDatabase
 import com.simplesubscriptionmanager.data.PreferencesRepository
@@ -559,39 +561,53 @@ class MainActivityTest {
     // テスト仕様ID: 00070
     @Test
     fun `edit hides bottom navigation and keeps save reachable after IME input`() {
-        composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
-        composeRule.onNodeWithTag("service_name").performClick().assertIsFocused()
-        composeRule.activity.runOnUiThread {
-            composeRule.activity.window.insetsController?.show(WindowInsets.Type.ime())
-        }
-        composeRule.onNodeWithTag("service_name").performTextInput("IME操作")
-        composeRule.waitUntil(10_000) {
-            composeRule.activity.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
-        }
-        composeRule.onNodeWithTag("amount").performTextInput("100")
-        fun visibleImeBottom(): Int {
-            val rootInsets = composeRule.activity.window.decorView.rootWindowInsets
-            val imeInset = rootInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
-            if (imeInset > 0) return composeRule.activity.window.decorView.height - imeInset
-            val visibleFrame = Rect()
-            composeRule.activity.window.decorView.getWindowVisibleDisplayFrame(visibleFrame)
-            return visibleFrame.bottom
-        }
-        composeRule.waitUntil(10_000) {
-            val rootInsets = composeRule.activity.window.decorView.rootWindowInsets
-            val imeVisible = rootInsets?.isVisible(WindowInsets.Type.ime()) == true
-            if (!imeVisible) return@waitUntil false
-            val unobscuredBottom = visibleImeBottom()
+        val settingName = "show_ime_with_hard_keyboard"
+        val contentResolver = composeRule.activity.contentResolver
+        val originalSetting = Settings.Secure.getString(contentResolver, settingName)
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        try {
+            // エミュレーターのハードウェアキーボード接続中もソフトウェアキーボードを表示する。
+            automation.executeShellCommand("settings put secure $settingName 1").close()
+            composeRule.waitUntil(5_000) { Settings.Secure.getInt(contentResolver, settingName, 0) == 1 }
+            composeRule.onNodeWithContentDescription("サブスクリプションを追加").performClick()
+            composeRule.onNodeWithTag("service_name").performClick().assertIsFocused()
+            composeRule.onNodeWithTag("service_name").performTextInput("IME操作")
+            composeRule.activity.runOnUiThread {
+                val focus = composeRule.activity.currentFocus
+                val input = composeRule.activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                focus?.let { input.showSoftInput(it, InputMethodManager.SHOW_IMPLICIT) }
+                composeRule.activity.window.insetsController?.show(WindowInsets.Type.ime())
+            }
+            composeRule.waitUntil(10_000) {
+                composeRule.activity.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+            }
+            composeRule.onNodeWithTag("amount").performTextInput("100")
+            fun visibleImeBottom(): Int {
+                val rootInsets = composeRule.activity.window.decorView.rootWindowInsets
+                val imeInset = rootInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
+                if (imeInset > 0) return composeRule.activity.window.decorView.height - imeInset
+                val visibleFrame = Rect()
+                composeRule.activity.window.decorView.getWindowVisibleDisplayFrame(visibleFrame)
+                return visibleFrame.bottom
+            }
+            composeRule.waitUntil(10_000) {
+                val rootInsets = composeRule.activity.window.decorView.rootWindowInsets
+                if (rootInsets?.isVisible(WindowInsets.Type.ime()) != true) return@waitUntil false
+                val saveBounds = composeRule.onNodeWithTag("save_subscription").fetchSemanticsNode().boundsInRoot
+                saveBounds.bottom <= visibleImeBottom()
+            }
             val saveBounds = composeRule.onNodeWithTag("save_subscription").fetchSemanticsNode().boundsInRoot
-            saveBounds.bottom <= unobscuredBottom
+            assertTrue("save must remain above the visible IME area", saveBounds.bottom <= visibleImeBottom())
+            composeRule.onNodeWithTag("save_subscription").assertIsDisplayed()
+            composeRule.onAllNodesWithTag("tab_list").assertCountEquals(0)
+        } finally {
+            val restoreCommand = if (originalSetting == null) {
+                "settings delete secure $settingName"
+            } else {
+                "settings put secure $settingName $originalSetting"
+            }
+            automation.executeShellCommand(restoreCommand).close()
         }
-        val rootInsets = composeRule.activity.window.decorView.rootWindowInsets
-        val imeVisible = rootInsets?.isVisible(WindowInsets.Type.ime()) == true
-        val saveBounds = composeRule.onNodeWithTag("save_subscription").fetchSemanticsNode().boundsInRoot
-        assertTrue("IME must be visible", imeVisible)
-        assertTrue("save must remain above the visible IME area", saveBounds.bottom <= visibleImeBottom())
-        composeRule.onNodeWithTag("save_subscription").assertIsDisplayed()
-        composeRule.onAllNodesWithTag("tab_list").assertCountEquals(0)
     }
 
 }
