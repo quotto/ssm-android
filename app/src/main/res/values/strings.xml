@@ -26,6 +26,7 @@
     <string name="sharing_delete_confirmation">確認のため「削除」と入力</string>
     <string name="sharing_revoked_notice">共有が終了したため、この端末の共有データを初期化しました。</string>
     <string name="refresh_shared_data">共有データを更新</string>
+    <string name="sharing_refresh_failed">共有データを更新できませんでした。保存済みデータを表示しています。</string>
     <string name="sharing_item_conflict">このサブスクリプションは更新されています</string>
     <string name="sharing_item_deleted">この項目は削除されています。</string>
     <string name="sharing_review_latest">最新版を確認</string>
