@@ -92,6 +92,7 @@ class SettingsScreenTest {
     // テスト仕様ID: 00091
     @Test
     fun savingRateRecalculatesSummaryWithoutChangingRegisteredAmount() {
+        val subscriptionId = "550e8400-e29b-41d4-a716-446655440121"
         runBlocking {
             database.subscriptionDao().insert(
                 Subscription(
@@ -99,7 +100,7 @@ class SettingsScreenTest {
                     billingCycle = BillingCycle.MONTHLY,
                     amount = 200,
                     currency = Currency.USD,
-                    id = "550e8400-e29b-41d4-a716-446655440121",
+                    id = subscriptionId,
                 ).toEntity(now = 1_000, createdAt = 1_000),
             )
         }
@@ -113,6 +114,7 @@ class SettingsScreenTest {
             composeRule.onAllNodesWithTag("list_heading").fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(200L, runBlocking { preferences.exchangeRate.first() })
+        assertEquals(200L, runBlocking { database.subscriptionDao().findById(subscriptionId)?.amount })
         composeRule.onNodeWithTag("tab_summary").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithContentDescription("月額合計、400円").fetchSemanticsNodes().isNotEmpty()
