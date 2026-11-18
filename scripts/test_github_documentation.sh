@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DOC="$ROOT/.github/README.md"
+DOC="$ROOT/docs/ci-cd-runbook.md"
 DEPENDABOT="$ROOT/.github/dependabot.yml"
 
 assert_contains() {

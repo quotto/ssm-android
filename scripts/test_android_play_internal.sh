@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORKFLOW="$ROOT/.github/workflows/android-play-internal.yml"
-README="$ROOT/README.md"
+RUNBOOK="$ROOT/docs/ci-cd-runbook.md"
 VERIFICATION="$ROOT/scripts/play_internal_verification.sh"
 
 assert_contains() {
@@ -25,7 +25,7 @@ assert_not_contains() {
 }
 
 test -f "$WORKFLOW"
-test -f "$README"
+test -f "$RUNBOOK"
 test -f "$VERIFICATION"
 assert_contains "$WORKFLOW" 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262'
 assert_contains "$WORKFLOW" 'workflow_dispatch:'
@@ -78,8 +78,8 @@ assert_contains "$WORKFLOW" 'track: internal'
 assert_contains "$WORKFLOW" 'status: completed'
 assert_contains "$WORKFLOW" 'PLAY_SERVICE_ACCOUNT_JSON'
 assert_not_contains "$WORKFLOW" 'google-services.json'
-assert_contains "$README" '品質ゲートrun ID、配布元コミットSHA、versionCode'
-assert_contains "$README" '90日間保存'
+assert_contains "$RUNBOOK" '品質ゲート run ID・配布元 commit SHA・versionCode'
+assert_contains "$RUNBOOK" '90日保存'
 
 secret_env_count="$(grep -c 'secrets\.PLAY_SERVICE_ACCOUNT_JSON' "$WORKFLOW")"
 test "$secret_env_count" = "1"
