@@ -1,4 +1,4 @@
-package com.simplesubscriptionmanager.sync
+package com.simplesubscriptionmanager.service
 
 import com.simplesubscriptionmanager.data.SharingLifecycleState
 import com.simplesubscriptionmanager.data.SharingSnapshotValidator
@@ -68,12 +68,13 @@ class SharingCoordinator(
 
     suspend fun synchronize(manual: Boolean = false): SharingSyncResult {
         var owner = false
-        val deferred = mutex.withLock {
-            inFlight ?: CompletableDeferred<SharingSyncResult>().also {
-                inFlight = it
-                owner = true
+        val deferred =
+            mutex.withLock {
+                inFlight ?: CompletableDeferred<SharingSyncResult>().also {
+                    inFlight = it
+                    owner = true
+                }
             }
-        }
         if (!owner) return deferred.await()
 
         return try {
@@ -84,13 +85,14 @@ class SharingCoordinator(
             deferred.cancel(error)
             throw error
         } catch (error: Exception) {
-            val result = SharingSyncResult(
-                SharingSyncOutcome.FAILED,
-                SharingApiException(
-                    SharingApiFailureKind.NON_RETRYABLE,
-                    "Sharing synchronization failed",
-                ),
-            )
+            val result =
+                SharingSyncResult(
+                    SharingSyncOutcome.FAILED,
+                    SharingApiException(
+                        SharingApiFailureKind.NON_RETRYABLE,
+                        "Sharing synchronization failed",
+                    ),
+                )
             deferred.complete(result)
             result
         } finally {

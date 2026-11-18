@@ -45,7 +45,7 @@ main 品質ゲートのstaging API 31/36 GMD E2Eは常時非ブロッキング�
 | `PLAY_SERVICE_ACCOUNT_JSON` | Google Play 内部テストへの配布認証 | `production` Environment Secrets | Play Console 管理者 |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | staging Firebase App Distribution 最終配布認証 | `staging` Environment Secrets | Firebase 管理者 |
 
-Secrets は必要な step の `env` または Action 入力にだけ渡する。値の echo、artifact 化、例外メッセージへの出力を禁止する。
+Secrets は必要な step の `env` または Action 入力にだけ渡す。値の echo、artifact 化、例外メッセージへの出力を禁止する。
 
 ## 初期設定
 
@@ -59,7 +59,7 @@ Secrets は必要な step の `env` または Action 入力にだけ渡する。
 
 ## CI 実行とローカル実行
 
-ローカルの基本検証は`./gradlew clean testDebugUnitTest lintDebug assembleDebug`で実行する。実行には`SHARING_TERMS_URL`、`SHARING_PRIVACY_URL`、`SHARING_LINK_BASE_URL`にHTTPS URLを設定する必要がある。Firebase設定ファイルを持たずに静的検証する場合は、外部注入のダミーHTTPS URLと`-PskipGoogleServices`を使う。端末試験は、[UIテスト仕様の記入規則](tests/README.md)と[AGENTS.md](../AGENTS.md)のエミュレーター準備手順を確認し、試験用端末で`./gradlew connectedDebugAndroidTest`を実行する。文書とDependabot設定の検証には`scripts/test_github_documentation.sh`を使用する。
+ローカルの基本検証は`./gradlew clean testDebugUnitTest lintDebug assembleDebug`で実行する。実行には`SHARING_TERMS_URL`、`SHARING_PRIVACY_URL`、`SHARING_LINK_BASE_URL`にHTTPS URLを設定する必要がある。Firebase設定ファイルを持たずに静的検証する場合は、外部注入のダミーHTTPS URLと`-PskipGoogleServices`を使う。端末試験は、[UIテスト仕様の記入規則](tests/README.md)と[AGENTS.md](../AGENTS.md)のエミュレーター準備手順を確認し、試験用端末で`./gradlew connectedDebugAndroidTest`を実行する。
 
 CI の production 品質ゲートは workflow 内で次の構成を実行する。
 
@@ -75,17 +75,11 @@ Crashlytics Gradle pluginはFirebase設定があるproductionReleaseビルドの
 ANDROID_SERIAL=<起動済み端末のシリアル> ./gradlew connectedStagingDebugAndroidTest
 ```
 
-設定を持たない環境でのビルド確認には `-PskipGoogleServices` を付けられるが、これは Firebase 接続を検証する CI の代替ではない。CI と同じ構成の静的検証は次で実行する。
-
-```sh
-scripts/test_android_production_gate.sh
-scripts/test_android_play_internal.sh
-scripts/test_github_documentation.sh
-```
+設定を持たない環境でのビルド確認には `-PskipGoogleServices` を付けられるが、これは Firebase 接続を検証する CI の代替ではない。
 
 CI では `VERSION_MAJOR=1`、`VERSION_MINOR=4`、品質ゲート run number が `27` の場合、versionName は `1.4.27`、versionCode は `27` になる。ローカルでは `localVersionName=0.9`、`localVersionCode=12` を指定した場合、versionName は `0.9`、versionCode は `12` である。ローカル値を何も指定しない場合の既定値は versionName `0.1`、versionCode `1` である。CI の動的値とローカルの静的値を同じ成果物へ混在させない。
 
-staging 配布 workflow は、PR 成果物に含まれる承認済み依存 lock（SHA-256 `3efb6a5cad832881099e3d4d7894dffb9e75fbf09eed0f6f48be1c9ab810ce38`）を検証して `npm ci --ignore-scripts` を実行する。`npm ci` はlock内の各依存のSRI integrityで実体を固定する。これとは別にFirebase CLI `15.28.2` の npm tarballを固定 SHA-256 (`200d7ff9fdeb1b88446386b1b0f3d0b5d0739920e11ac0b5fdbcb13a42576b7d`) で検証する。これらは秘密値なしの step で実施し、`firebase --version` を確認した実行ファイルだけを最後のサービスアカウント Secret 使用 step から呼び出する。production 品質ゲートと Play 配布は Firebase CLI を使用しない。更新はレビュー済み PR でバージョン、checksum、lock、検証テストを同時に変更し、staging 配布を再実行する。手動更新は次の手順で行う。
+staging 配布 workflow は、PR 成果物に含まれる承認済み依存 lock（SHA-256 `3efb6a5cad832881099e3d4d7894dffb9e75fbf09eed0f6f48be1c9ab810ce38`）を検証して `npm ci --ignore-scripts` を実行する。`npm ci` はlock内の各依存のSRI integrityで実体を固定する。これとは別にFirebase CLI `15.28.2` の npm tarballを固定 SHA-256 (`200d7ff9fdeb1b88446386b1b0f3d0b5d0739920e11ac0b5fdbcb13a42576b7d`) で検証する。これらは秘密値なしの step で実施し、`firebase --version` を確認した実行ファイルだけを最後のサービスアカウント Secret 使用 step から呼び出す。production 品質ゲートと Play 配布は Firebase CLI を使用しない。更新はレビュー済み PR でバージョン、checksum、lock、検証テストを同時に変更し、staging 配布を再実行する。手動更新は次の手順で行う。
 
 ```sh
 FIREBASE_CLI_VERSION=<承認済み固定版>

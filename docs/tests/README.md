@@ -1,6 +1,6 @@
 # UIテスト仕様の記入規則
 
-画面・UIテストの一覧は[テスト仕様書](e2e-specification.yaml)で管理する。対象は`app/src/androidTest/kotlin/com/simplesubscriptionmanager/`直下のテストで、`data/`・`network/`・`sync/`の統合テストは含まない。
+画面・UIテストの一覧は[テスト仕様書](e2e-specification.yaml)で管理する。対象は`app/src/androidTest/kotlin/com/simplesubscriptionmanager/`直下のテストで、`data/`・`network/`・`service/`の統合テストは含まない。
 
 - 新しい対象テストを追加するときは、仕様書のルート配列に未使用の5桁`id`、日本語の`case`、実際に遷移する順の画面IDを記した`displayFlows`を追加し、対応する`@Test`の直前に同じIDを`// テスト仕様ID: 00138`のように記載する。画面IDは[画面定義書](../page-specification.md)を参照し、画面遷移がないテストは`displayFlows: []`とする。
 - 既存テストの操作・期待結果・画面遷移を変えたときは、対応する`case`・`displayFlows`も同じ変更で更新する。テストを削除するときは対応する仕様も削除し、他のIDは振り直さない。
