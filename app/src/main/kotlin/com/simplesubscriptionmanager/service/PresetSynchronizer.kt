@@ -1,4 +1,4 @@
-package com.simplesubscriptionmanager.sync
+package com.simplesubscriptionmanager.service
 
 import android.util.Log
 import com.simplesubscriptionmanager.BuildConfig
@@ -48,15 +48,16 @@ class PresetSynchronizer(
             val serverVersion = api.getPresetVersion().version
             require(serverVersion > 0) { "プリセット版が不正です" }
             val storedVersion = snapshotStore.currentVersion()
-            val outcome = if (storedVersion != null && serverVersion <= storedVersion) {
-                PresetSyncOutcome.UP_TO_DATE
-            } else {
-                val master = api.getPresets()
-                require(master.version >= serverVersion) { "プリセット版が確認済みの版より古いです" }
-                val entities = master.presets.map { it.toEntity() }
-                snapshotStore.replaceSnapshot(master.version, entities).getOrThrow()
-                PresetSyncOutcome.UPDATED
-            }
+            val outcome =
+                if (storedVersion != null && serverVersion <= storedVersion) {
+                    PresetSyncOutcome.UP_TO_DATE
+                } else {
+                    val master = api.getPresets()
+                    require(master.version >= serverVersion) { "プリセット版が確認済みの版より古いです" }
+                    val entities = master.presets.map { it.toEntity() }
+                    snapshotStore.replaceSnapshot(master.version, entities).getOrThrow()
+                    PresetSyncOutcome.UPDATED
+                }
 
             val completedDate = LocalDate.now(clock)
             try {
@@ -83,16 +84,17 @@ class PresetSynchronizer(
     }
 
     private fun PresetPayload.toEntity(): PresetEntity {
-        val entity = PresetEntity(
-            service_id = serviceId,
-            plan_id = planId,
-            service_name = serviceName,
-            plan_name = planName,
-            category = category,
-            monthly_price = monthlyPrice,
-            annual_price = annualPrice,
-            currency = currency,
-        )
+        val entity =
+            PresetEntity(
+                service_id = serviceId,
+                plan_id = planId,
+                service_name = serviceName,
+                plan_name = planName,
+                category = category,
+                monthly_price = monthlyPrice,
+                annual_price = annualPrice,
+                currency = currency,
+            )
         validatePreset(entity).getOrElse { throw it }
         return entity
     }
